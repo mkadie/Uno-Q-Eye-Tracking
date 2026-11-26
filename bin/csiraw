@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# csiraw: stream BOTH IMX219 sensors as raw Bayer through two SEPARATE camss
+# paths, bypassing libcamera, and report fps per stream plus whole-board CPU.
+#
+#   imx219 1-0010 -> csiphy0 -> csid0 -> vfe0_rdi0 -> /dev/video0
+#   imx219 3-0010 -> csiphy1 -> csid1 -> vfe1_rdi0 -> /dev/video4
+#
+#   bin/csiraw [-n FRAMES] [-m 1640x1232|1920x1080|640x480|3280x2464] [-c 1|2|12] [-b 8|10] [-v VBLANK] [-p PIXFMT] [-l LABEL]
+#     -v lines   sensor vertical_blanking, applied AFTER the chain is set up (setting
+#                the pad format resets it): 475 = 60 fps, 2182 = 30 fps at 1640x1232
+#     -p fourcc  override the capture pixelformat (e.g. BG10 for unpacked 16-bit)
+#
+# WHY: libcamera's "simple" pipeline handler routes BOTH sensors through
+# csid0 -> vfe0_rdi0, so a second camera fails with "Failed to setup link
+# 'msm_csiphy1'[1] -> 'msm_csid0'[0]: Device or resource busy" (MEASURED
+# 2026-11-26) -- whether in two processes or one. The SoC has csid1 and vfe1
+# idle; this uses them. Output is raw Bayer, so any consumer must debayer
+# itself (or crop first -- cheaper). Appends to board_artifacts/csiraw.jsonl.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+N=300; MODE=1640x1232; CAMS=12; LABEL=""; BITS=10; VBLANK=""; PIXOVR=""
+while getopts "n:m:c:l:b:v:p:" o; do case $o in n) N=$OPTARG;; m) MODE=$OPTARG;; c) CAMS=$OPTARG;; l) LABEL=$OPTARG;; b) BITS=$OPTARG;; v) VBLANK=$OPTARG;; p) PIXOVR=$OPTARG;; esac; done
+W=${MODE%x*}; H=${MODE#*x}
+# -b 8: sensor emits 8-bit Bayer, so no 10-bit unpack is needed downstream
+# (MEASURED 2026-11-26: numpy unpack of 10-bit packed 1640x1232 = 49 ms/frame).
+if [ "$BITS" = 8 ]; then FMT="SRGGB8_1X8/${W}x${H}"; PIX=BA81; else FMT="SRGGB10_1X10/${W}x${H}"; PIX=pRAA; fi
+M="media-ctl -d /dev/media0"
+$M -r >/dev/null 2>&1
+chain(){ # sensor csiphy csid rdi videonode
+  local s=$1 phy=$2 csid=$3 rdi=$4
+  $M -l "\"$phy\":1->\"$csid\":0[1]" && $M -l "\"$csid\":1->\"$rdi\":0[1]" || return 1
+  $M -V "\"$s\":0[fmt:$FMT]" && $M -V "\"$phy\":0[fmt:$FMT]" && $M -V "\"$phy\":1[fmt:$FMT]" \
+  && $M -V "\"$csid\":0[fmt:$FMT]" && $M -V "\"$csid\":1[fmt:$FMT]" \
+  && $M -V "\"$rdi\":0[fmt:$FMT]" && $M -V "\"$rdi\":1[fmt:$FMT]"
+}
+declare -A NODE=([1]=/dev/video0 [2]=/dev/video4) SUBDEV=([1]="imx219 1-0010" [2]="imx219 3-0010")
+subdev_of(){ for d in /dev/v4l-subdev*; do [ "$(cat /sys/class/video4linux/$(basename $d)/name 2>/dev/null)" = "$1" ] && echo $d; done; }
+for c in $(echo "$CAMS" | grep -o .); do
+  case $c in
+    1) chain "imx219 1-0010" msm_csiphy0 msm_csid0 msm_vfe0_rdi0 || echo "chain 1 setup FAILED" >&2;;
+    2) chain "imx219 3-0010" msm_csiphy1 msm_csid1 msm_vfe1_rdi0 || echo "chain 2 setup FAILED" >&2;;
+  esac
+done
+if [ -n "$VBLANK" ]; then for c in $(echo "$CAMS" | grep -o .); do v4l2-ctl -d "$(subdev_of "${SUBDEV[$c]}")" --set-ctrl=vertical_blanking=$VBLANK; done; fi
+[ -n "$PIXOVR" ] && PIX=$PIXOVR
+gov=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+cpu_snap(){ awk '/^cpu /{print $2+$3+$4+$6+$7+$8, $5}' /proc/stat; }
+export CSIRAW_BITS=$BITS CSIRAW_VBLANK="$VBLANK" CSIRAW_PIX="$PIX"
+read b0 i0 < <(cpu_snap); t0=$(date +%s.%N); pids=()
+for c in $(echo "$CAMS" | grep -o .); do
+  v4l2-ctl -d "${NODE[$c]}" --set-fmt-video=width=$W,height=$H,pixelformat=$PIX >"$tmp/fmt$c.log" 2>&1
+  v4l2-ctl -d "${NODE[$c]}" --stream-mmap=4 --stream-count=$N --stream-poll >"$tmp/cam$c.log" 2>&1 & pids+=($!)
+done
+wait "${pids[@]}"; t1=$(date +%s.%N); read b1 i1 < <(cpu_snap)
+cpu=$(awk -v b="$((b1-b0))" -v i="$((i1-i0))" 'BEGIN{printf "%.1f", 100*b/(b+i)}')
+python3 - "$tmp" "$CAMS" "$N" "$MODE" "$LABEL" "$gov" "$cpu" "$t0" "$t1" <<'PY'
+import sys, re, json, glob, os, statistics as st, datetime
+tmp, cams, n, mode, label, gov, cpu, t0, t1 = sys.argv[1:]
+out = {"when": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "label": label, "cams": cams,
+       "frames": int(n), "mode": mode, "bits": os.environ.get("CSIRAW_BITS"), "vblank": os.environ.get("CSIRAW_VBLANK"), "pix": os.environ.get("CSIRAW_PIX"), "governor": gov, "cpu_pct_all": float(cpu), "wall_s": round(float(t1)-float(t0), 2), "per_cam": {}}
+for f in sorted(glob.glob(f"{tmp}/cam*.log")):
+    c = os.path.basename(f)[3]; txt = open(f, errors="replace").read()
+    fps = [float(x) for x in re.findall(r"([\d.]+) fps", txt)]
+    got = txt.count("<")
+    d = {"got_frames": got, "fps_samples": fps, "fps_p50": round(st.median(fps), 1) if fps else None,
+         "fmt_reply": open(f"{tmp}/fmt{c}.log").read().strip().splitlines()[-1:] ,
+         "errors": [l for l in txt.splitlines() if "fail" in l.lower() or "error" in l.lower() or "invalid" in l.lower()][:3]}
+    out["per_cam"][f"cam{c}"] = d
+print(json.dumps(out)); os.makedirs("board_artifacts", exist_ok=True)
+open("board_artifacts/csiraw.jsonl", "a").write(json.dumps(out) + "\n")
+PY

@@ -1,3 +1,146 @@
+# 2026-11-26 — BOTH CSI CAMERAS STREAM AT ONCE, and the budget fits — but not through libcamera
+
+Measured on the gaze board (`uno-q`, UNO Q 4 GB, Debian 13, kernel 6.16.7,
+libcamera 0.4.0), governor `performance`, kiosk stopped, temps 48–57 °C.
+Tools: `bin/csibench` (libcamera path), `bin/csiraw` (V4L2 path),
+`tools/landmark_load.py` (the landmark model in a loop as a synthetic load).
+Raw logs: `board_artifacts/csibench.jsonl`, `csiraw.jsonl`, `landmark_load.jsonl`.
+
+**The question from 2026-10-04 was "can both CSI ports stream at once, and
+does the compute budget survive it."** Answers: **yes, and yes** — with two
+conditions that would each have cost a day to find later.
+
+## 1. libcamera cannot open the second camera. At all.
+
+Both IMX219s enumerate (`cam -l`: index 1 = `i2c-bus@1` = `imx219 1-0010`
+on `csiphy0`; index 2 = `i2c-bus@0` = `imx219 3-0010` on `csiphy1`). One at a
+time each works. Two together fail **both ways**:
+
+| attempt | result |
+|---|---|
+| two `cam` processes | `Pipeline handler in use by another process` |
+| one `cam` process, two `-c` blocks | `Failed to setup link 'msm_csiphy1'[1] -> 'msm_csid0'[0]: Device or resource busy` |
+
+The "simple" pipeline handler routes **every** sensor through
+`csid0 -> vfe0_rdi0`. The SoC has `csid1` and `vfe1` sitting idle. This is a
+software routing choice, not hardware, and the fix is to not use libcamera for
+capture (section 3). `FrameDurationLimits` is also unsupported by this
+pipeline (`cam --script` rejects it), so the frame rate cannot be capped
+through libcamera either.
+
+## 2. libcamera's output costs ~1.2 cores, because the ISP is software
+
+`cam` single camera, 300 frames, output negotiated to RGB888 whatever was
+asked (YUV420 and NV12 were both "adjusted"):
+
+| mode | fps p50 / p5 | CPU, whole board (4 cores) |
+|---|---|---|
+| 1280x720 | 59.9 / 30.0 | **30.8%** |
+| 1912x1080 | 29.1 / 14.5 | 29.2% |
+| 632x480 | 59.9 / 59.5 | 15.6% |
+
+Add the landmark model (3 threads) to one 720p stream: **CPU 96%**, landmark
+29.6 -> 32.9 ms p50 (p95 48.4), camera 56 -> 49.7 fps. One libcamera stream
+plus inference already saturates the board; two would not fit. **The "CSI is
+not USB, so capture is free" expectation from 2026-10-04 is wrong for the
+libcamera path**: the debayer runs on the A53s.
+
+## 3. Raw V4L2 through two separate camss paths: both at 60 fps for 6% CPU
+
+`bin/csiraw` resets the media graph and builds two chains by hand:
+
+    imx219 1-0010 -> csiphy0 -> csid0 -> vfe0_rdi0 -> /dev/video0
+    imx219 3-0010 -> csiphy1 -> csid1 -> vfe1_rdi0 -> /dev/video4
+
+Sensor mode 1640x1232 (2x2 binned, full FOV), `SRGGB10_1X10`, capture
+pixelformat `pRAA` (10-bit packed), `v4l2-ctl --stream-mmap`:
+
+| streams | fps each | CPU, whole board |
+|---|---|---|
+| cam1 alone | 59.9 | 4.8% |
+| **both** | **59.9 / 59.9** | **6.0%** |
+| both, `vertical_blanking=2182` | **30.02 / 30.02** | 4.1% |
+
+The 60 fps is real, not a counter artefact: `pixel_rate` 364.8 MHz,
+`hblank` 1920, `vblank` 475 -> 364.8e6 / ((1640+1920)·(1232+475)) = 60.0.
+Frames are real and distinct (two views of the room, the usual stereo
+shift; gray mean 31 at the default exposure 1703 / gain 232).
+
+**Dead ends, measured:** 8-bit Bayer (`SRGGB8_1X8` / `BA81`) sets up but
+`VIDIOC_STREAMON` returns `Broken pipe` and leaves a `vb2_buffer_done`
+WARN in dmesg; unpacked 10-bit (`BG10`) returns zero frames; `RG10` is not
+offered. **Only packed 10-bit works.** Setting the sensor `vertical_blanking`
+BEFORE the pad formats is silently undone (the format set resets it to
+475): set it after, which `csiraw -v` does.
+
+## 4. Unpacking 10-bit on an A53 is the hidden cost — and there is a 3.5 ms trick
+
+Rows are **2056 bytes** (2050 of data + 6 pad). Reshape by 2050 and the
+image shears; the first two sample frames looked like diagonal streaks for
+exactly that reason.
+
+| consumer step, 1640x1232, one core | ms / frame |
+|---|---|
+| numpy bit-unpack to 10-bit | 49.0 — unusable |
+| strided slice of the 4 high bytes per 5-byte group | 18.3 |
+| **`cv2.resize(row_bytes[:, :2050], (1640,1232), INTER_NEAREST)`** | **3.47** — bit-identical to the top 8 bits |
+| + `COLOR_BayerRG2GRAY` | 4.70 |
+| + `COLOR_BayerRG2BGR` | 7.54 |
+
+Nearest-neighbour from 2050 columns to 1640 samples byte floor(x·1.25),
+which skips every 5th byte — the packed LSB byte — exactly. Verified equal
+to the arithmetic unpack on every pixel. For a NoIR/IR feed the detector
+wants gray anyway (`detect_input="gray"`, 2026-10-04), so the whole
+front-end is ~5 ms.
+
+## 5. The budget, measured together
+
+`tools/landmark_load.py`: `face_landmarks_detector.tflite`, XNNPACK, 3
+threads, 256x256, **29.6 ms p50 alone** (29.9 at the end of the session, so
+no thermal drift). This is the model only; the 46.6 ms of 2026-10-03 was the
+landmark stage inside the pipeline, so the two are not the same number.
+
+| load | CPU all | landmark p50 / p95 ms | notes |
+|---|---|---|---|
+| landmark alone | — | 29.6 / 33.1 | |
+| + both raw @ 60 fps | 76% | 38.5 / 43.8 | 300 MB/s of DMA; memory/IRQ contention, not CPU |
+| + both raw @ 30 fps + 30 fps consumer, slow 18 ms unpack | 95% | 34.2 / 52.8 | consumer fell behind (432 late) |
+| **+ both raw @ 30 fps + 30 fps consumer, 3.5 ms unpack** (cam1 unpack+gray, cam2 unpack) | **84%** | **38.9 / 53.6** | consumer held 30.0 fps, 15 ms p50 under contention |
+
+**Conclusion: two cameras at 30 fps, one landmark model and the front-end
+for both fit on the board with ~15% headroom**, which is the one-camera-for-
+eyes / one-camera-for-head-pose design of 2026-10-04. Run the sensors at
+30 fps, not 60: the extra DMA alone costs the landmark model 9 ms. Two
+landmark runs would not fit; that conclusion stands.
+
+## Not measured here — still open before any stereo code
+
+- Lens FOV, iris pixel count at 500–650 mm, and whether the face mesh locks
+  on these sensors at all (the C920 was not on the board; nothing ran the
+  detector on a live CSI frame).
+- The baseline, calipered. The carrier is mounted **inverted** (the frame is
+  upside down), which the geometry must know.
+- Exposure/gain control on the IMX219 (`exposure`, `analogue_gain` V4L2
+  controls on the sensor subdev — the "set AFTER streamon" rule was measured
+  on the C920 and is not known to transfer).
+- ArUco tag detection cost on the second stream; the lamp's 850 nm LED on a
+  NoIR sensor; the window/backlit case, which NoIR makes worse.
+- `spike/camera.py` assumes one UVC device. A CSI source needs the
+  media-ctl setup, the stride-aware unpack, and mmap capture (not
+  `v4l2-ctl`) — none of that exists yet.
+
+## Two traps for whoever does this next
+
+1. **`pkill`/`pgrep -f` a pattern that is also in your own ssh command line
+   kills your own session.** Lost one connection to it stopping the kiosk;
+   use `pgrep -f 'bin/men[u]'`.
+2. **libcamera resets the media links on every session; `csiraw` resets
+   them on every run (`media-ctl -r`).** Mixing the two in one sitting is
+   fine as long as nothing is streaming, and `csibench` still worked after
+   `csiraw` — verified.
+
+---
+
 # Both tag experiments failed, and the reason is the calibration protocol
 
 2026-10-04. Three modes, same subject, same board, same 1.2 s dwell.

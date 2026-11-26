@@ -6,7 +6,7 @@ project knowledge, a fresh chat, a collaborator). Everything here is
 RESULTS.md, RESTART.md, GLASSES.md, PLAN.md — stay in the repo; this is the
 subset that travels.
 
-Last updated **2026-10-04**.
+Last updated **2026-11-26** (CSI section); body otherwise 2026-10-04.
 
 ## The project in five lines
 
@@ -377,7 +377,19 @@ keeps full colour in every mode — it was never the stage that failed.
 has far less margin to lose to a turned head, so the cliff may be shallower
 than recorded.
 
-## Two CSI ports and two NoIR cameras — in hand 2026-10-04, nothing measured
+## Two CSI ports and two NoIR cameras — both stream at once (measured 2026-11-26)
+
+Both IMX219s run at 60 fps each for 6% CPU, **but only as raw 10-bit Bayer
+through two hand-built camss paths** (`bin/csiraw`): libcamera's pipeline
+routes both sensors through `csid0` and cannot open the second camera, and
+its software ISP costs ~1.2 cores per 720p stream. Measured together: two
+sensors at 30 fps + landmark model + 30 fps debayer front-end = 84% CPU,
+landmark 38.9 ms p50 (29.6 alone). Unpack with `cv2.resize(INTER_NEAREST)`
+(3.5 ms), rows are 2056 bytes. Run sensors at 30 fps: 60 fps of DMA alone
+costs the model 9 ms. Still unmeasured: FOV, iris pixels, baseline,
+face-mesh lock on these sensors, exposure control. Original notes follow.
+
+### As written 2026-10-04
 
 The hardware the two-camera hypothesis needed. Unknown and all of it
 load-bearing: sensor, lens FOV, **baseline (caliper it — a drawing was 15.4%

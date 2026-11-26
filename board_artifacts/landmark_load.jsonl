@@ -1,0 +1,10 @@
+{"when": "2026-11-26T21:59:18Z", "label": "alone_3t", "threads": 3, "n": 497, "ms_p50": 29.6, "ms_p5": 28.7, "ms_p95": 33.1, "governor": "performance", "input_shape": [1, 256, 256, 3]}
+{"when": "2026-11-26T22:00:33Z", "label": "with_both_720p", "threads": 3, "n": 462, "ms_p50": 29.5, "ms_p5": 28.9, "ms_p95": 34.2, "governor": "performance", "input_shape": [1, 256, 256, 3]}
+{"when": "2026-11-26T22:00:48Z", "label": "with_cam1_720p", "threads": 3, "n": 413, "ms_p50": 32.9, "ms_p5": 29.8, "ms_p95": 48.4, "governor": "performance", "input_shape": [1, 256, 256, 3]}
+{"when": "2026-11-26T22:04:08Z", "label": "with_raw_both", "threads": 3, "n": 319, "ms_p50": 38.3, "ms_p5": 29.3, "ms_p95": 45.2, "governor": "performance", "input_shape": [1, 256, 256, 3]}
+{"when": "2026-11-26T22:04:21Z", "label": "with_raw_both_and_debayer", "threads": 3, "n": 277, "ms_p50": 41.3, "ms_p5": 37.7, "ms_p95": 62.9, "governor": "performance", "input_shape": [1, 256, 256, 3]}
+{"when": "2026-11-26T22:05:40Z", "label": "with_raw8_both_and_30fps_gray", "threads": 3, "n": 392, "ms_p50": 29.6, "ms_p5": 28.6, "ms_p95": 36.2, "governor": "performance", "input_shape": [1, 256, 256, 3]}
+{"when": "2026-11-26T22:08:15Z", "label": "budget_both30_landmark_consumer", "threads": 3, "n": 404, "ms_p50": 34.2, "ms_p5": 32.5, "ms_p95": 52.8, "governor": "performance", "input_shape": [1, 256, 256, 3]}
+{"when": "2026-11-26T22:08:24Z", "label": "alone_3t_after", "threads": 3, "n": 261, "ms_p50": 29.9, "ms_p5": 29.1, "ms_p95": 35.8, "governor": "performance", "input_shape": [1, 256, 256, 3]}
+{"when": "2026-11-26T22:08:37Z", "label": "budget_both60_landmark", "threads": 3, "n": 318, "ms_p50": 38.5, "ms_p5": 30.4, "ms_p95": 43.8, "governor": "performance", "input_shape": [1, 256, 256, 3]}
+{"when": "2026-11-26T22:09:45Z", "label": "budget2_both30_landmark_fastconsumer", "threads": 3, "n": 370, "ms_p50": 38.9, "ms_p5": 32.5, "ms_p95": 53.6, "governor": "performance", "input_shape": [1, 256, 256, 3]}

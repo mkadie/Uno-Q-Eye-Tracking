@@ -1,6 +1,6 @@
 # RESTART — read this first after a crash or power loss
 
-Last updated: **2026-10-07**, end of session — a SECOND PROJECT (`braille-q`) now shares this board, and the board-level knowledge has moved to a shared skill. Previous session: the RED LAMP WAS BLINDING THE FACE DETECTOR and a grayscale fallback fixes it; the media carrier board and two NoIR cameras are IN HAND. Code public on GitHub. **BOARD IS POWERED ON AND CANNOT BE TURNED OFF IN SOFTWARE — `systemctl poweroff` REBOOTS it. The USB-C cable is the only off switch; see "Board state".**
+Last updated: **2026-11-26** — the board came back on a NEW network (DHCP, `192.168.4.128`, dev machine is now the VENTUNO Q at `~/dev/claude/Uno-Q-Eye-Tracking`); **BOTH CSI CAMERAS MEASURED STREAMING AT ONCE** (raw V4L2, not libcamera), budget fits at 30 fps — see RESULTS.md top. The C920 is NOT on the board. Previous (2026-10-07): a SECOND PROJECT (`braille-q`) now shares this board, and the board-level knowledge has moved to a shared skill. Previous session: the RED LAMP WAS BLINDING THE FACE DETECTOR and a grayscale fallback fixes it; the media carrier board and two NoIR cameras are IN HAND. Code public on GitHub. **BOARD IS POWERED ON AND CANNOT BE TURNED OFF IN SOFTWARE — `systemctl poweroff` REBOOTS it. The USB-C cable is the only off switch; see "Board state".**
 
 > **THE LAMP THIS PROJECT RECOMMENDS WAS COSTING 24 POINTS OF FACE DETECTION,
 > and it had been doing so since 2026-09-23.** MEASURED 2026-10-04: the lamp
@@ -77,6 +77,27 @@ Last updated: **2026-10-07**, end of session — a SECOND PROJECT (`braille-q`) 
 > mention until the article corrected it. Three claims still need
 > reconciling: 50-70 cm (measured band is 50-65), a 4x2 grid (the gaze build
 > is 3x2), and a 27 Sep date for head tracking (built 30 Sep).
+
+> **2026-11-26: THE TWO-CAMERA QUESTION IS ANSWERED.** Both IMX219s stream
+> at 60 fps each for 6% CPU — but ONLY as raw 10-bit Bayer through two
+> hand-built camss paths (`bin/csiraw`). **libcamera cannot open the second
+> camera at all** (its pipeline routes both sensors through `csid0`), and its
+> software ISP costs ~1.2 cores per 720p stream. Measured together: two
+> sensors at 30 fps + the landmark model + a 30 fps debayer front-end =
+> **84% CPU, landmark 38.9 ms p50**. Unpack with `cv2.resize(INTER_NEAREST)`
+> (3.5 ms), never numpy bit-ops (49 ms); rows are 2056 bytes, not 2050.
+> Full table in RESULTS.md (top). **Still unmeasured: FOV, iris pixels,
+> baseline, face-mesh lock on these sensors, IMX219 exposure control.**
+>
+> **Dev-machine state 2026-11-26:** the old trex box is gone from the bench.
+> The clone on the Ventuno Q is `~/dev/claude/Uno-Q-Eye-Tracking` with
+> `.hil.env` pointing at `192.168.4.128` (DHCP — `./hil check` finds it).
+> The board tree `~/unoq-gaze-spike` is OLDER than the repo except two files
+> edited 2026-10-14 and never committed (`spike/backends/litert_backend.py`
+> +3 comment lines, `tests/test_detect_input.py` rewritten) — do not `hil
+> push` over them without deciding. `~/.claude/skills/uno-q-board/` and the
+> un-deidentified originals exist only on trex. The kiosk `bin/menu` was
+> left STOPPED; it autostarts on reboot.
 
 ## The 60-second version
 
@@ -740,7 +761,7 @@ Placement matters if it does work: **on-axis** (beside the lens) gives a
 bright pupil by retroreflection, **off-axis** gives a dark pupil with a glint.
 Try both; they are different images and the landmark model may prefer either.
 
-## The media carrier board and two NoIR cameras — IN HAND, nothing measured
+## The media carrier board and two NoIR cameras — IN HAND; streaming + budget MEASURED 2026-11-26 (RESULTS.md top), geometry still not
 
 Arrived 2026-10-04. This is the hardware the two-camera hypothesis needed, and
 the hypothesis is the strongest open idea in the project: at the faire the one
@@ -831,12 +852,12 @@ condition never measured; adding NoIR raises its risk rather than lowering it.
    The cheapest test of the whole head-movement hypothesis, on hardware
    already here. If it works it is most of what the two-camera board would
    buy. See RESULTS.md ("A cheaper experiment to run FIRST").
-0b. **The carrier board and two NoIR cameras are HERE.** Superseded: this no
-   longer gates an order. First steps are in its own section above —
-   record the specs, caliper the baseline, confirm both CSI ports stream at
-   once, and **do not design for two landmark runs** (one camera for eyes,
-   one for tag-only head pose). The compute budget is still the risk and is
-   still unmeasured.
+0b. **The carrier board and two NoIR cameras: BOTH STREAM AT ONCE, budget
+   MEASURED 2026-11-26** (RESULTS.md top) — raw V4L2 only, 30 fps, 84% CPU
+   with the landmark model. Still to record: specs, lens FOV, calipered
+   baseline (carrier is mounted inverted), face-mesh lock on these sensors,
+   IMX219 exposure control. **Do not design for two landmark runs** — that
+   still does not fit.
 0c. **Measure head pointing against the eye numbers properly.** Today's
    comparison was two sessions with different tasks. A controlled A/B --
    same targets, same duration, alternating -- would say what head pointing

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# csibench: stream one or both IMX219 CSI cameras with libcamera's `cam` and
+# report frame-rate percentiles plus whole-board CPU use while streaming.
+#
+#   bin/csibench [-n FRAMES] [-w W -h H] [-f PIXFMT] [-c CAMS] [-l LABEL]
+#     -c 1      camera 1 alone      -c 2   camera 2 alone     -c 12  both at once
+#     -x "..."  extra args passed to cam verbatim (e.g. --script fps30.yaml)
+#   Appends one JSON line per run to board_artifacts/csibench.jsonl.
+#
+# MEASURED 2026-11-26: two `cam` PROCESSES cannot share the CSI pipeline --
+# the second fails with "Pipeline handler in use by another process". Both
+# cameras must be opened from ONE process, which is what this does (one `cam`
+# with two -c blocks). Any two-camera design inherits that constraint.
+# The "simple" libcamera pipeline on this SoC debayers in SOFTWARE, so the ISP
+# cost shows up here as CPU. Governor must be `performance` or fps is void.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+N=300; W=1280; H=720; FMT=YUV420; CAMS=1; LABEL=""; EXTRA=""
+while getopts "n:w:h:f:c:l:x:" o; do case $o in
+  n) N=$OPTARG;; w) W=$OPTARG;; h) H=$OPTARG;; f) FMT=$OPTARG;; c) CAMS=$OPTARG;; l) LABEL=$OPTARG;; x) EXTRA=$OPTARG;; esac; done
+gov=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)
+[ "$gov" = performance ] || echo "WARN governor is $gov -- numbers are void" >&2
+STREAM="role=video,width=$W,height=$H,pixelformat=$FMT"
+args=(); for c in $(echo "$CAMS" | grep -o .); do args+=(-c "$c" -C"$N" -s "$STREAM"); done
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+cpu_snap(){ awk '/^cpu /{print $2+$3+$4+$6+$7+$8, $5}' /proc/stat; }   # busy idle
+export CSIBENCH_EXTRA="$EXTRA"
+read b0 i0 < <(cpu_snap); t0=$(date +%s.%N)
+cam "${args[@]}" $EXTRA > "$tmp/cam.log" 2>&1
+t1=$(date +%s.%N); read b1 i1 < <(cpu_snap)
+cpu=$(awk -v b="$((b1-b0))" -v i="$((i1-i0))" 'BEGIN{printf "%.1f", 100*b/(b+i)}')
+python3 - "$tmp/cam.log" "$CAMS" "$N" "$W" "$H" "$FMT" "$LABEL" "$gov" "$cpu" "$t0" "$t1" <<'PY'
+import sys, re, json, statistics as st, os, datetime, collections
+log, cams, n, w, h, fmt, label, gov, cpu, t0, t1 = sys.argv[1:]
+txt = open(log, errors="replace").read()
+out = {"when": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "label": label,
+       "cams": cams, "frames": int(n), "w": int(w), "h": int(h), "fmt": fmt, "extra": os.environ.get("CSIBENCH_EXTRA",""), "governor": gov,
+       "cpu_pct_all": float(cpu), "wall_s": round(float(t1)-float(t0), 2),
+       "errors": re.findall(r"^.*(?:ERROR|Failed to (?!retrieve the camera location)).*$", txt, re.M)[:3],
+       "negotiated": re.findall(r"configuring streams: \(0\) (\S+)", txt), "per_cam": {}}
+# per-frame lines: "<ts> (<fps> fps) cam0-stream0 seq: 000012 bytesused: ..."
+by = collections.defaultdict(list)
+for ts, fps, cam in re.findall(r"^([\d.]+) \(([\d.]+) fps\) (cam\d)-stream0", txt, re.M):
+    by[cam].append((float(ts), float(fps)))
+for cam, rows in sorted(by.items()):
+    ts = [r[0] for r in rows]; fps = [r[1] for r in rows][1:]
+    gaps = [b - a for a, b in zip(ts, ts[1:])]
+    d = {"got_frames": len(ts)}
+    if len(fps) > 20:
+        q = st.quantiles(fps, n=20)
+        d.update(fps_p50=round(st.median(fps), 1), fps_p5=round(q[0], 1), fps_p95=round(q[-1], 1),
+                 fps_from_wall=round((len(ts)-1)/(ts[-1]-ts[0]), 1), max_gap_ms=round(max(gaps)*1000, 1))
+    out["per_cam"][cam] = d
+if not by: out["tail"] = txt.strip().splitlines()[-3:]
+print(json.dumps(out))
+os.makedirs("board_artifacts", exist_ok=True)
+open("board_artifacts/csibench.jsonl", "a").write(json.dumps(out) + "\n")
+PY
