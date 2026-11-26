@@ -625,8 +625,15 @@ def main():
               % (args.record, os.getpid()))
     # SIGTERM ends the session like 'q' does, so a run stopped from ssh still
     # prints its selection report instead of dying in a traceback.
-    stop = {"now": False}
-    signal.signal(signal.SIGTERM, lambda *_: stop.__setitem__("now", True))
+    stop = {"now": False, "in_loop": False}
+
+    def _on_term(*_):
+        stop["now"] = True
+        if not stop["in_loop"]:
+            # Still calibrating: collect_point() only watches for 'q', so a
+            # flag alone would be honoured two minutes from now. Unwind.
+            raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _on_term)
     shot_n = 0
     last_auto = 0.0
     last_gx, last_gy = W // 2, H // 2   # where a lost tag holds the pointer
@@ -756,8 +763,15 @@ def main():
             hcomp = _hc.HeadCompensator.from_config(cfg, strength=args.headcomp_strength)
             print("head compensation: geometric, [screen_geometry] camera at (%.0f, %.0f, %.0f) mm"
                   % tuple(hcomp.geo.C))
-        mapper = calibrate(cam, be, cfg, canvas, args.points, rng,
-                           tracker=tracker, intr=intr, Model=Model, headcomp=hcomp)
+        try:
+            mapper = calibrate(cam, be, cfg, canvas, args.points, rng,
+                               tracker=tracker, intr=intr, Model=Model, headcomp=hcomp)
+        except KeyboardInterrupt:
+            print("calibration interrupted; exiting")
+            nosleep.release()
+            cam.close()
+            cv2.destroyAllWindows()
+            return
         if mapper is None:
             print("calibration aborted; falling back to the pointer")
 
@@ -793,6 +807,7 @@ def main():
     log = []
     t_prev = time.perf_counter()
 
+    stop["in_loop"] = True
     while True:
         now = time.perf_counter()
         # The exit chip is offered on the home board ONLY. Deep in a submenu
