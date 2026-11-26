@@ -386,8 +386,11 @@ its software ISP costs ~1.2 cores per 720p stream. Measured together: two
 sensors at 30 fps + landmark model + 30 fps debayer front-end = 84% CPU,
 landmark 38.9 ms p50 (29.6 alone). Unpack with `cv2.resize(INTER_NEAREST)`
 (3.5 ms), rows are 2056 bytes. Run sensors at 30 fps: 60 fps of DMA alone
-costs the model 9 ms. Still unmeasured: FOV, iris pixels, baseline,
-face-mesh lock on these sensors, exposure control. Original notes follow.
+costs the model 9 ms. First sitting (`bin/csiface`, 2 min seated): the project's detector +
+landmark model lock **100% on both NoIR cameras**, iris 9 px at ~60 cm, but
+only with the sensor at maximum exposure/gain plus ×3.5 software brightening
+— the room is dark to it, so the lamp's 850 nm LED is the next experiment.
+Still unmeasured: FOV, calipered baseline. Original notes follow.
 
 ### As written 2026-10-04
 

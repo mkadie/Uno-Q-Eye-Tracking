@@ -31,3 +31,6 @@ venv/
 
 # Host-side HIL connection settings (per-machine, not source)
 .hil.env
+
+# Live-test screen recordings: faces. Never commit; deidentify first (tools/deidentify.py).
+captures/

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# csisetup: route each IMX219 through its OWN camss path and set the sensor
+# mode, so plain V4L2 capture works on both at once (libcamera cannot; see
+# RESULTS.md 2026-11-26). Shared by bin/csiraw and bin/csiface.
+#
+#   bin/csisetup [-c 1|2|12] [-m WxH] [-v VBLANK] [-e EXPOSURE] [-g GAIN]
+#   prints "cam<N> <videonode> <subdev>" per camera on stdout.
+#
+#   imx219 1-0010 -> csiphy0 -> csid0 -> vfe0_rdi0 -> /dev/video0   (cam 1)
+#   imx219 3-0010 -> csiphy1 -> csid1 -> vfe1_rdi0 -> /dev/video4   (cam 2)
+# vblank/exposure/gain are applied AFTER the pad formats (setting a format
+# resets vblank to 475 = 60 fps). 2182 = 30 fps at 1640x1232.
+set -uo pipefail
+CAMS=12; MODE=1640x1232; VBLANK=2182; EXPO=""; GAIN=""
+while getopts "c:m:v:e:g:" o; do case $o in c) CAMS=$OPTARG;; m) MODE=$OPTARG;; v) VBLANK=$OPTARG;; e) EXPO=$OPTARG;; g) GAIN=$OPTARG;; esac; done
+W=${MODE%x*}; H=${MODE#*x}; FMT="SRGGB10_1X10/${W}x${H}"
+M="media-ctl -d /dev/media0"; $M -r >/dev/null 2>&1
+subdev_of(){ for d in /dev/v4l-subdev*; do [ "$(cat /sys/class/video4linux/$(basename $d)/name 2>/dev/null)" = "$1" ] && { echo $d; return; }; done; }
+chain(){ local s=$1 phy=$2 csid=$3 rdi=$4
+  $M -l "\"$phy\":1->\"$csid\":0[1]" && $M -l "\"$csid\":1->\"$rdi\":0[1]" || return 1
+  for pad in "$s:0" "$phy:0" "$phy:1" "$csid:0" "$csid:1" "$rdi:0" "$rdi:1"; do $M -V "\"${pad%:*}\":${pad#*:}[fmt:$FMT]" || return 1; done; }
+for c in $(echo "$CAMS" | grep -o .); do
+  case $c in
+    1) s="imx219 1-0010"; node=/dev/video0; chain "$s" msm_csiphy0 msm_csid0 msm_vfe0_rdi0 || { echo "chain 1 setup FAILED" >&2; exit 1; };;
+    2) s="imx219 3-0010"; node=/dev/video4; chain "$s" msm_csiphy1 msm_csid1 msm_vfe1_rdi0 || { echo "chain 2 setup FAILED" >&2; exit 1; };;
+    *) echo "bad camera $c" >&2; exit 2;;
+  esac
+  sd=$(subdev_of "$s"); ctl="vertical_blanking=$VBLANK"
+  [ -n "$EXPO" ] && ctl="$ctl,exposure=$EXPO"; [ -n "$GAIN" ] && ctl="$ctl,analogue_gain=$GAIN"
+  v4l2-ctl -d "$sd" --set-ctrl="$ctl" >&2
+  v4l2-ctl -d "$node" --set-fmt-video=width=$W,height=$H,pixelformat=pRAA >/dev/null 2>&1
+  echo "cam$c $node $sd"
+done

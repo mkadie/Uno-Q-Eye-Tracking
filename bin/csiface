@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Live face-mesh check on the two CSI (IMX219 NoIR) cameras.
+
+The first thing to run with a person in front of the carrier board: does the
+project's own detector + landmark model lock on THESE sensors, at what iris
+radius, at what frame rate, and does the second camera see the same face.
+Shows a live view on the board's monitor (the subject can aim themselves),
+prints a line per second, and appends a summary to board_artifacts/csiface.jsonl.
+
+    bin/csiface [--seconds 60] [--exposure N] [--gain N] [--no-ae] [--rot 180]
+
+Capture is raw 10-bit Bayer through two separate camss paths (bin/csisetup);
+frames arrive over a pipe from v4l2-ctl and a reader thread keeps only the
+newest one, so inference never works on a stale frame. cam 1 is the EYES
+camera (full colour debayer -> detector + landmarks every frame); cam 2 runs
+the detector every 3rd frame, gray only, to report lock and nose disparity.
+Distance from the face mesh is UNCALIBRATED here: nobody has measured this
+lens's focal length. Nothing here writes a frame into the repo.
+"""
+import argparse, json, os, subprocess, sys, threading, time, datetime, statistics as st
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import numpy as np, cv2
+from spike import features
+from spike.backends.litert_backend import LiteRTBackend
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+W, H, STRIDE = 1640, 1232, 2056
+FRAME = STRIDE * H
+R_IRIS_C, R_RING, L_IRIS_C, L_RING = 468, [469, 470, 471, 472], 473, [474, 475, 476, 477]
+NOSE = 1
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--seconds", type=float, default=60)
+ap.add_argument("--exposure", type=int, default=1600, help="IMX219 exposure, lines (frame is 3414 lines at 30 fps)")
+ap.add_argument("--gain", type=int, default=120, help="IMX219 analogue_gain 0..232")
+ap.add_argument("--no-ae", action="store_true", help="hold exposure/gain fixed")
+ap.add_argument("--rot", type=int, default=180, choices=[0, 180], help="carrier is mounted inverted")
+ap.add_argument("--label", default="")
+ap.add_argument("--no-display", action="store_true")
+ap.add_argument("--display-every", type=int, default=3)
+ap.add_argument("--record", default=None, help="write the on-screen canvas to DIR every --record-every s (faces: keep out of the repo)")
+ap.add_argument("--record-every", type=float, default=2.0)
+ap.add_argument("--arm", default=None, help="preview (live view, AE, no clock) until this file appears, then start the timed test")
+ap.add_argument("--digital-gain", type=float, default=4.0, help="max software brightening of the detector input when the face is dark (1 = off)")
+a = ap.parse_args()
+
+setup = subprocess.run([os.path.join(ROOT, "bin/csisetup"), "-c", "12", "-v", "2182",
+                        "-e", str(a.exposure), "-g", str(a.gain)], capture_output=True, text=True)
+if setup.returncode != 0:
+    sys.exit("csisetup failed: " + setup.stderr)
+nodes = {l.split()[0]: (l.split()[1], l.split()[2]) for l in setup.stdout.strip().splitlines()}
+
+
+class Reader(threading.Thread):
+    """Pulls raw frames off v4l2-ctl's stdout; keeps the newest only."""
+    def __init__(self, node):
+        super().__init__(daemon=True)
+        self.p = subprocess.Popen(["v4l2-ctl", "-d", node, "--stream-mmap=4", "--stream-to=-"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+        self.lock = threading.Lock(); self.buf = None; self.n = 0; self.start()
+
+    def run(self):
+        f = self.p.stdout
+        while True:
+            chunks, need = [], FRAME
+            while need:
+                c = f.read(need)
+                if not c:
+                    return
+                chunks.append(c); need -= len(c)
+            with self.lock:
+                self.buf = b"".join(chunks); self.n += 1
+
+    def latest(self):
+        with self.lock:
+            return self.buf, self.n
+
+    def stop(self):
+        self.p.terminate()
+
+
+def hi8(buf):
+    """Packed 10-bit rows -> top 8 bits, bit-exact, via nearest resize (3.5 ms)."""
+    rows = np.frombuffer(buf, np.uint8).reshape(H, STRIDE)[:, :W * 5 // 4]
+    return cv2.resize(rows, (W, H), interpolation=cv2.INTER_NEAREST)
+
+
+def orient(img):
+    return cv2.rotate(img, cv2.ROTATE_180) if a.rot == 180 else img
+
+
+def set_ctrl(subdev, **kv):
+    subprocess.run(["v4l2-ctl", "-d", subdev, "--set-ctrl=" + ",".join("%s=%d" % x for x in kv.items())],
+                   capture_output=True)
+
+
+models = os.path.join(ROOT, "models/bundle")
+be1 = LiteRTBackend(os.path.join(models, "face_detector.tflite"),
+                    os.path.join(models, "face_landmarks_detector.tflite"), num_threads=3, detect_input="both")
+be2 = LiteRTBackend(os.path.join(models, "face_detector.tflite"),
+                    os.path.join(models, "face_landmarks_detector.tflite"), num_threads=2, detect_input="gray")
+
+r1, r2 = Reader(nodes["cam1"][0]), Reader(nodes["cam2"][0])
+sd1 = nodes["cam1"][1]
+if not a.no_display:
+    os.environ.setdefault("DISPLAY", ":0")
+    try:
+        from spike import nosleep; nosleep.hold(verbose=False)
+    except Exception:
+        pass
+    cv2.namedWindow("csiface", cv2.WINDOW_NORMAL)
+    cv2.setWindowProperty("csiface", cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
+F = cv2.FONT_HERSHEY_SIMPLEX
+
+expo, gain = a.exposure, a.gain
+log = {"frames": 0, "cam1_ok": 0, "cam2_frames": 0, "cam2_ok": 0, "infer_ms": [], "loop_ms": [],
+       "iris_px": [], "yaw": [], "pitch": [], "dist_uncal": [], "face_mean": [], "frame_mean": [],
+       "disparity_px": [], "expo": [], "gain": []}
+t_start = time.monotonic(); last_print = t_start; last_n1 = -1; last_ae = t_start
+pending2 = None; last_annot = None; nose1 = nose2 = None; last_rec = 0.0; n_rec = 0
+armed = a.arm is None
+if not armed and os.path.exists(a.arm): os.remove(a.arm)
+
+def reset_log():
+    for k, v in log.items():
+        if isinstance(v, list): v.clear()
+        else: log[k] = 0
+
+if a.record: os.makedirs(a.record, exist_ok=True)
+sd2 = nodes["cam2"][1]; dgain = 1.0; face2_mean = None
+print("csiface: exposure %d gain %d, %s, %.0f s. Sit at 500-650 mm and look at the eyes camera." % (expo, gain, "AE on" if not a.no_ae else "AE off", a.seconds), flush=True)
+try:
+    while armed is False or time.monotonic() - t_start < a.seconds:
+        if not armed and os.path.exists(a.arm):
+            armed = True; reset_log(); be1.stats.update({k: 0 for k in be1.stats}); n_rec = 0
+            t_start = last_print = time.monotonic(); os.remove(a.arm)
+            print("GO: test started", flush=True)
+        buf, n1 = r1.latest()
+        if buf is None or n1 == last_n1:
+            time.sleep(0.002); continue
+        last_n1 = n1; t0 = time.perf_counter()
+        bgr = orient(cv2.cvtColor(hi8(buf), cv2.COLOR_BayerRG2BGR))
+        if dgain > 1.01:
+            bgr = cv2.convertScaleAbs(bgr, alpha=dgain, beta=0)
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        res = be1.detect(rgb)
+        log["frames"] += 1; log["infer_ms"].append(res.timings["infer_ms"])
+        gray_mean = float(bgr[::8, ::8].mean()); log["frame_mean"].append(gray_mean)
+        face_mean = None; iris = None
+        if res.ok:
+            log["cam1_ok"] += 1
+            px = res.landmarks[:, :2] * np.array([W, H])
+            x0, y0 = np.clip(px.min(0).astype(int), 0, [W - 1, H - 1]); x1, y1 = np.clip(px.max(0).astype(int), 1, [W, H])
+            face_mean = float(cv2.cvtColor(bgr[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY).mean()) if y1 > y0 and x1 > x0 else gray_mean
+            iris = float(np.mean([np.linalg.norm(px[R_RING] - px[R_IRIS_C], axis=1).mean(),
+                                  np.linalg.norm(px[L_RING] - px[L_IRIS_C], axis=1).mean()]))
+            _, diag = features.extract(res.landmarks, W, H)
+            log["iris_px"].append(iris); log["yaw"].append(diag["yaw_deg"]); log["pitch"].append(diag["pitch_deg"])
+            log["dist_uncal"].append(diag["distance_mm"]); log["face_mean"].append(face_mean)
+            nose1 = px[NOSE]
+        else:
+            nose1 = None
+        # second camera: detector every 3rd loop, gray
+        ok2 = None
+        if log["frames"] % 3 == 0:
+            buf2, _ = r2.latest()
+            if buf2 is not None:
+                g2 = orient(cv2.cvtColor(hi8(buf2), cv2.COLOR_BayerRG2GRAY))
+                face2_mean = float(g2[::8, ::8].mean())
+                if dgain > 1.01:
+                    g2 = cv2.convertScaleAbs(g2, alpha=dgain, beta=0)
+                res2 = be2.detect(cv2.cvtColor(g2, cv2.COLOR_GRAY2RGB))
+                log["cam2_frames"] += 1; ok2 = res2.ok
+                if res2.ok:
+                    log["cam2_ok"] += 1; nose2 = res2.landmarks[NOSE, :2] * np.array([W, H])
+                    if nose1 is not None:
+                        log["disparity_px"].append(float(nose1[0] - nose2[0]))
+                else:
+                    nose2 = None
+                pending2 = (g2, res2)
+        # crude AE on the eyes camera: target face (or frame) mean ~110
+        now = time.monotonic()
+        if not a.no_ae and now - last_ae > 1.0:
+            m = face_mean if face_mean is not None else gray_mean
+            if m < 90 or m > 140:
+                k = min(max(110.0 / max(m, 1.0), 0.5), 2.0)
+                if k > 1 and expo < 3300: expo = int(min(3300, expo * k))
+                elif k > 1: gain = int(min(232, gain * k))
+                elif gain > 20: gain = int(max(0, gain * k))
+                else: expo = int(max(50, expo * k))
+                set_ctrl(sd1, exposure=expo, analogue_gain=gain); set_ctrl(sd2, exposure=expo, analogue_gain=gain)
+            raw_m = m / max(dgain, 1.0)   # what the sensor delivers before brightening
+            dgain = min(a.digital_gain, max(1.0, 110.0 / max(raw_m, 1.0))) if (expo >= 3300 and gain >= 232) else 1.0
+            last_ae = now
+        log["expo"].append(expo); log["gain"].append(gain)
+        log["loop_ms"].append((time.perf_counter() - t0) * 1e3)
+        t_pre = time.perf_counter()
+        # display
+        if not a.no_display and log["frames"] % a.display_every == 0:
+            view = cv2.resize(bgr, (1280, 961), interpolation=cv2.INTER_NEAREST)
+            s = 1280 / W
+            if res.ok:
+                for (x, y) in (res.landmarks[::3, :2] * np.array([1280, 961])).astype(int):
+                    view[max(y-1,0):y+1, max(x-1,0):x+1] = (0, 255, 0)
+                for c in (R_IRIS_C, L_IRIS_C):
+                    cx, cy = (res.landmarks[c, :2] * np.array([1280, 961])).astype(int)
+                    cv2.circle(view, (cx, cy), int(max(2, iris * s)), (255, 0, 255), 1)
+            if pending2 is not None:
+                g2, res2 = pending2
+                inset = cv2.cvtColor(cv2.resize(g2, (400, 300)), cv2.COLOR_GRAY2BGR)
+                if res2.ok:
+                    for (x, y) in (res2.landmarks[::6, :2] * np.array([400, 300])).astype(int):
+                        cv2.circle(inset, (x, y), 1, (0, 255, 255), -1)
+                cv2.rectangle(inset, (0, 0), (399, 299), (0, 255, 255) if res2.ok else (0, 0, 255), 3)
+                view[961 - 300:961, 1280 - 400:1280] = inset
+            canvas = np.zeros((1080, 1920, 3), np.uint8); canvas[0:961, 0:1280] = view
+            col = (0, 255, 0) if res.ok else (0, 0, 255)
+            cv2.rectangle(canvas, (1300, 20), (1900, 110), col, -1)
+            cv2.putText(canvas, "EYES CAM: FACE" if res.ok else "EYES CAM: no face", (1315, 80), F, 1.3, (0, 0, 0), 3)
+            n = log["frames"]; el = now - t_start
+            lines = ["loop %.1f fps   infer %.0f ms" % (n / max(el, 1e-3), res.timings["infer_ms"]),
+                     "face mean %s   frame mean %.0f" % ("%.0f" % face_mean if face_mean is not None else "-", gray_mean),
+                     "exposure %d  gain %d  x%.1f sw  %s" % (expo, gain, dgain, "AE" if not a.no_ae else "fixed"),
+                     "iris radius %s px" % ("%.1f" % iris if iris else "-"),
+                     "yaw %+.0f  pitch %+.0f  dist(uncal) %.0f" % (log["yaw"][-1], log["pitch"][-1], log["dist_uncal"][-1]) if res.ok else "yaw/pitch -",
+                     "cam2 lock %s  mean %s  disparity %s px" % ({None: "-", True: "YES", False: "no"}[ok2] if ok2 is not None else ("YES" if nose2 is not None else "no"), "%.0f" % face2_mean if face2_mean is not None else "-",
+                                                           "%.0f" % log["disparity_px"][-1] if log["disparity_px"] else "-"),
+                     "lock rate cam1 %.0f%%  cam2 %.0f%%" % (100 * log["cam1_ok"] / max(n, 1), 100 * log["cam2_ok"] / max(log["cam2_frames"], 1)),
+                     ("%.0f s left" % (a.seconds - el)) if armed else "preview: clock not running"]
+            for i, t in enumerate(lines):
+                cv2.putText(canvas, t, (1300, 170 + 50 * i), F, 0.9, (255, 255, 255), 2)
+            cv2.imshow("csiface", canvas); cv2.waitKey(1)
+            last_annot = canvas
+            if not armed:
+                cv2.rectangle(canvas, (1300, 980), (1900, 1060), (0, 200, 255), -1)
+                cv2.putText(canvas, "PREVIEW - waiting for GO", (1315, 1035), F, 1.1, (0, 0, 0), 3)
+            if armed and a.record and now - last_rec >= a.record_every:
+                n_rec += 1; cv2.imwrite(os.path.join(a.record, "cap_%04d_%s.png" % (n_rec, "lock" if res.ok else "nolock")), canvas); last_rec = now
+            log.setdefault("display_ms", []).append((time.perf_counter() - t_pre) * 1e3)
+        if now - last_print >= 1.0:
+            n = log["frames"]
+            print("t=%3.0f loop %4.1f fps  infer %5.1f ms  lock1 %3.0f%%  lock2 %3.0f%%  iris %s  face %s  expo %d gain %d  yaw %s pitch %s" % (
+                now - t_start, n / (now - t_start), st.median(log["infer_ms"][-30:]),
+                100 * log["cam1_ok"] / max(n, 1), 100 * log["cam2_ok"] / max(log["cam2_frames"], 1),
+                "%.1f" % iris if iris else "  - ", "%.0f" % face_mean if face_mean is not None else " - ", expo, gain,
+                "%+.0f" % log["yaw"][-1] if res.ok else "-", "%+.0f" % log["pitch"][-1] if res.ok else "-"), flush=True)
+            last_print = now
+finally:
+    r1.stop(); r2.stop()
+    if not a.no_display:
+        cv2.destroyAllWindows()
+        try:
+            from spike import nosleep; nosleep.release()
+        except Exception:
+            pass
+    if last_annot is not None:
+        cv2.imwrite("/tmp/csiface_last.png", last_annot)   # /tmp on purpose: a face, not for the repo
+
+
+def q(v, p):
+    return round(float(np.percentile(v, p)), 1) if len(v) else None
+
+
+n = max(log["frames"], 1)
+out = {"when": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "label": a.label,
+       "seconds": round(time.monotonic() - t_start, 1), "frames": log["frames"],
+       "loop_fps": round(log["frames"] / max(time.monotonic() - t_start, 1e-3), 1),
+       "cam1_lock_pct": round(100 * log["cam1_ok"] / n, 1),
+       "cam2_lock_pct": round(100 * log["cam2_ok"] / max(log["cam2_frames"], 1), 1), "cam2_frames": log["cam2_frames"],
+       "infer_ms_p50": q(log["infer_ms"], 50), "infer_ms_p95": q(log["infer_ms"], 95),
+       "loop_ms_p50": q(log["loop_ms"], 50), "display_ms_p50": q(log.get("display_ms", []), 50), "iris_px_p50": q(log["iris_px"], 50), "iris_px_p5": q(log["iris_px"], 5),
+       "yaw_p5_p95": [q(log["yaw"], 5), q(log["yaw"], 95)], "pitch_p5_p95": [q(log["pitch"], 5), q(log["pitch"], 95)],
+       "dist_uncal_p50": q(log["dist_uncal"], 50), "face_mean_p50": q(log["face_mean"], 50),
+       "frame_mean_p50": q(log["frame_mean"], 50), "disparity_px_p50": q(log["disparity_px"], 50),
+       "exposure_final": expo, "gain_final": gain, "digital_gain_final": round(dgain, 2), "recorded": n_rec, "ae": not a.no_ae, "rot": a.rot,
+       "detector_stats_cam1": be1.stats, "governor": open("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").read().strip()}
+print(json.dumps(out), flush=True)
+os.makedirs(os.path.join(ROOT, "board_artifacts"), exist_ok=True)
+open(os.path.join(ROOT, "board_artifacts/csiface.jsonl"), "a").write(json.dumps(out) + "\n")

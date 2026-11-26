@@ -113,11 +113,58 @@ eyes / one-camera-for-head-pose design of 2026-10-04. Run the sensors at
 30 fps, not 60: the extra DMA alone costs the landmark model 9 ms. Two
 landmark runs would not fit; that conclusion stands.
 
+## 6. First sitting on the NoIR sensors — the face mesh LOCKS, 100% for two minutes
+
+`bin/csiface` (new): raw capture from both sensors via `bin/csisetup`, the
+project's own LiteRT detector + landmark model on camera 1 in colour every
+frame, the detector on camera 2 (gray) every 3rd frame, live view on the
+board's monitor, canvas recorded every 2 s (`captures/`, gitignored — faces).
+Subject held the carrier board by hand, ~50–65 cm, room lit by monitors only.
+
+| run | what | cam1 lock | cam2 lock | iris px p50 (p5) | yaw p5–p95 | pitch p5–p95 | face mean |
+|---|---|---|---|---|---|---|---|
+| sitting1, 180 s | finding the camera; sensor-only exposure | 18% | 0% | 12.7 (6.1) | −36…+43 | −33…+53 | **28** |
+| sitting2, 300 s | moving around, + software gain | 45% | 51% | 13.0 (4.7) | −57…+37 | −43…+60 | 110 |
+| **sitting3, 120 s** | **seated, mostly still** | **100%** | **100%** | **9.1 (8.6)** | **−6…+9** | **−9…0** | 110 |
+
+Sitting 3 is the number: **797 frames, not one lost on either camera**,
+tracking carried 770 of them (27 detector runs, all colour hits, the gray
+retry never fired). Nose disparity between the cameras 335 px median at
+that distance (443 px when closer in sitting 2) — the baseline is still not
+calipered, so that is a disparity, not a distance.
+
+**Iris radius 9 px at ~60 cm on the 1640x1232 binned mode**, between the
+C920's 8.3 px (720p) and 13.2 px (1080p). The full 3280x2464 mode would
+double it at the cost of 4x the pixels to unpack; the half-res crop-from-
+full idea of 2026-08-16 applies here unchanged.
+
+**Light is the problem, not the sensor.** The IMX219 ran pinned at its
+maximum (exposure 3300 lines ≈ 33 ms, analogue gain 232) in every run and
+the face still read **28/255**; the detector needed **×3.5–4 software
+brightening** (`--digital-gain`) to lock reliably, at which point the picture
+is visibly noisy. These are NoIR sensors: the lamp's 850 nm LED, useless on
+the C920, is exactly what is missing here. **Measure with the lamp on before
+judging iris quality from these frames.**
+
+**The test tool is not the pipeline.** Its loop ran 6.6 fps while locked:
+landmark 48 ms p50 under contention with the second detector, the 1920x1080
+fullscreen draw (34 ms every 3rd frame) and two `v4l2-ctl` pipes. The budget
+in section 5 (84% CPU at 30 fps, measured without display) is the number
+for a real build; this tool trades speed for a picture the subject can aim
+by.
+
+**Setup facts that cost time:** the detector's `"both"` mode doubles the
+cost on every frame while NOTHING is in view (24 → 48 ms) — fine for a
+kiosk waiting for a visitor, misleading as a benchmark. `pgrep -f` a
+pattern that is in your own ssh command line kills your own session. The
+canvas-from-the-render-loop recorder (`--record`) exists because the board
+has no screenshot tool, same as `bin/talker --record`.
+
 ## Not measured here — still open before any stereo code
 
-- Lens FOV, iris pixel count at 500–650 mm, and whether the face mesh locks
-  on these sensors at all (the C920 was not on the board; nothing ran the
-  detector on a live CSI frame).
+- Lens FOV, and iris pixel count at 500–650 mm **with the lamp** (section 6
+  measured 9 px at ~60 cm with the sensor pinned at maximum gain and ×3.5
+  software brightening; that is a floor, not the sensor's answer).
 - The baseline, calipered. The carrier is mounted **inverted** (the frame is
   upside down), which the geometry must know.
 - Exposure/gain control on the IMX219 (`exposure`, `analogue_gain` V4L2
