@@ -24,6 +24,14 @@ COLS, ROWS = 9, 6          # INNER corners, matching calibration_chessboard.pdf
 SQUARE_MM = 20.0
 SHOTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "calib_shots")
 OUT_JSON = "camera_intrinsics.json"
+# The CSI cameras get their OWN shots and their OWN file. intrinsics.load()
+# reads camera_intrinsics.json by default, which is the C920 -- and until
+# 2026-11-26 every head pose on a CSI frame was silently computed with the
+# C920's lens model. The talker points GAZE_INTRINSICS at the csi file.
+# Frames from CsiCamera are already rotated 180 (inverted carrier) and that
+# is the orientation the pipeline sees, so calibrate on them as they come.
+CSI_SHOTS = SHOTS + "_csi%d"
+CSI_JSON = "camera_intrinsics_csi%d.json"
 CRIT = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
 
 
@@ -36,14 +44,24 @@ def find(gray):
     return found, corners
 
 
-def capture(device=0, width=1920, height=1080, want=20):
-    os.makedirs(SHOTS, exist_ok=True)
-    cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
-    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-    if not cap.isOpened():
-        sys.exit("could not open camera %s" % device)
+def capture(device=0, width=1920, height=1080, want=20, csi=None):
+    shots = SHOTS if csi is None else CSI_SHOTS % csi
+    os.makedirs(shots, exist_ok=True)
+    if csi is not None:
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        from spike.csi_camera import CsiCamera
+        cam = CsiCamera(cam=csi).open()
+        read = lambda: (True, cam.read())
+        release = cam.close
+        print("CSI camera %d: %dx%d, shots -> %s" % (csi, cam.width, cam.height, shots))
+    else:
+        cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+        if not cap.isOpened():
+            sys.exit("could not open camera %s" % device)
+        read, release = cap.read, cap.release
 
     print(__doc__)
     print("""
@@ -61,10 +79,10 @@ def capture(device=0, width=1920, height=1080, want=20):
   SPACE keeps a frame, q finishes.
 """ % want)
 
-    kept = len(glob.glob(os.path.join(SHOTS, "*.png")))
+    kept = len(glob.glob(os.path.join(shots, "*.png")))
     while True:
-        okf, frame = cap.read()
-        if not okf:
+        okf, frame = read()
+        if not okf or frame is None:
             continue
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         found, corners = find(gray)
@@ -75,25 +93,29 @@ def capture(device=0, width=1920, height=1080, want=20):
                     "BOARD FOUND - SPACE to keep" if found else "no board"),
                     (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9,
                     (0, 220, 0) if found else (0, 0, 220), 2)
+        if view.shape[1] > 1280:     # the board's monitor is 1920x1080
+            view = cv2.resize(view, (1280, int(view.shape[0] * 1280 / view.shape[1])))
         cv2.imshow("calibration", view)
         k = cv2.waitKey(1) & 0xFF
         if k == ord("q"):
             break
         if k == ord(" ") and found:
-            cv2.imwrite(os.path.join(SHOTS, "shot_%03d.png" % kept), frame)
+            cv2.imwrite(os.path.join(shots, "shot_%03d.png" % kept), frame)
             kept += 1
             print("  kept %d" % kept)
             if kept >= want:
                 print("  that is enough -- press q, then run: solve")
-    cap.release()
+    release()
     cv2.destroyAllWindows()
 
 
-def solve():
-    files = sorted(glob.glob(os.path.join(SHOTS, "*.png")))
+def solve(csi=None):
+    shots = SHOTS if csi is None else CSI_SHOTS % csi
+    out_json = OUT_JSON if csi is None else CSI_JSON % csi
+    files = sorted(glob.glob(os.path.join(shots, "*.png")))
     if len(files) < 8:
         sys.exit("only %d shots in %s -- capture more (aim for 20)"
-                 % (len(files), SHOTS))
+                 % (len(files), shots))
 
     objp = np.zeros((COLS * ROWS, 3), np.float32)
     objp[:, :2] = np.mgrid[0:COLS, 0:ROWS].T.reshape(-1, 2) * SQUARE_MM
@@ -150,18 +172,29 @@ def solve():
             "rms_reproj_px": float(rms), "n_frames": len(obj),
             "square_mm": SQUARE_MM, "pattern": [COLS, ROWS],
             "hfov_deg": float(fov_x)}
-    with open(OUT_JSON, "w") as f:
+    if csi is not None:
+        data["camera"] = "csi%d" % csi
+        data["note"] = "IMX219 on the media carrier, frames rotated 180 as CsiCamera delivers them"
+    with open(out_json, "w") as f:
         json.dump(data, f, indent=2)
-    print("\n  wrote %s" % OUT_JSON)
+    print("\n  wrote %s" % out_json)
     print("  use fx/fy/cx/cy in pose_from_rims() and cv2.solvePnP instead of")
     print("  the assumed-FOV values -- that is the point of all this.")
 
 
 if __name__ == "__main__":
+    # capture [N]      UVC camera index N (default 0)
+    # capture csi [N]  CSI camera N (default 1) through spike.csi_camera
+    # solve [csi [N]]
     mode = sys.argv[1] if len(sys.argv) > 1 else "capture"
+    rest = sys.argv[2:]
+    csi = None
+    if rest and rest[0] == "csi":
+        csi = int(rest[1]) if len(rest) > 1 else 1
+        rest = rest[2:]
     if mode == "capture":
-        capture(device=int(sys.argv[2]) if len(sys.argv) > 2 else 0)
+        capture(device=int(rest[0]) if rest else 0, csi=csi)
     elif mode == "solve":
-        solve()
+        solve(csi=csi)
     else:
         sys.exit(__doc__)
