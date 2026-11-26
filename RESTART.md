@@ -89,8 +89,10 @@ Last updated: **2026-11-26** — the board came back on a NEW network (DHCP, `19
 > Full table in RESULTS.md (top). **THE FACE MESH LOCKS ON THESE SENSORS:
 > `bin/csiface`, subject seated 2 min, 100% lock on BOTH cameras, iris 9 px
 > at ~60 cm — with the sensor pinned at max exposure/gain and ×3.5 software
-> brightening, because the room is dark to it. NEXT: the same sitting with
-> the lamp's 850 nm LED on.** Still unmeasured: FOV, calipered baseline,
+> brightening, because the room is dark to it. Fill lights (sitting 4) halved
+> the brightening to ×2 and changed nothing else; the sensor stayed pinned.
+> NEXT: the same sitting with the lamp's 850 nm LED on (more LEDs arrive
+> Monday 2026-12-01).** Still unmeasured: FOV, calipered baseline,
 > exposure behaviour with real light. Live test: `bin/csiface --arm
 > /tmp/csiface_go --record /tmp/rec` then `touch /tmp/csiface_go` to start;
 > captures are faces, pull them to `captures/` (gitignored), never commit.

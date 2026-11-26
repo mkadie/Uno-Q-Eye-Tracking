@@ -183,14 +183,19 @@ try:
         if not a.no_ae and now - last_ae > 1.0:
             m = face_mean if face_mean is not None else gray_mean
             if m < 90 or m > 140:
+                # One ladder, climbed in order: exposure -> analogue gain -> software
+                # gain going up, and the SAME ladder in reverse going down. Changing two
+                # rungs in one step (first version) made brightness swing 7x per second.
                 k = min(max(110.0 / max(m, 1.0), 0.5), 2.0)
-                if k > 1 and expo < 3300: expo = int(min(3300, expo * k))
-                elif k > 1: gain = int(min(232, gain * k))
-                elif gain > 20: gain = int(max(0, gain * k))
-                else: expo = int(max(50, expo * k))
+                if k > 1:
+                    if expo < 3300: expo = int(min(3300, expo * k))
+                    elif gain < 232: gain = int(min(232, gain * k))
+                    else: dgain = min(a.digital_gain, dgain * k)
+                else:
+                    if dgain > 1.01: dgain = max(1.0, dgain * k)
+                    elif gain > 0: gain = int(max(0, gain * k))
+                    else: expo = int(max(50, expo * k))
                 set_ctrl(sd1, exposure=expo, analogue_gain=gain); set_ctrl(sd2, exposure=expo, analogue_gain=gain)
-            raw_m = m / max(dgain, 1.0)   # what the sensor delivers before brightening
-            dgain = min(a.digital_gain, max(1.0, 110.0 / max(raw_m, 1.0))) if (expo >= 3300 and gain >= 232) else 1.0
             last_ae = now
         log["expo"].append(expo); log["gain"].append(gain)
         log["loop_ms"].append((time.perf_counter() - t0) * 1e3)
@@ -239,10 +244,10 @@ try:
             log.setdefault("display_ms", []).append((time.perf_counter() - t_pre) * 1e3)
         if now - last_print >= 1.0:
             n = log["frames"]
-            print("t=%3.0f loop %4.1f fps  infer %5.1f ms  lock1 %3.0f%%  lock2 %3.0f%%  iris %s  face %s  expo %d gain %d  yaw %s pitch %s" % (
+            print("t=%3.0f loop %4.1f fps  infer %5.1f ms  lock1 %3.0f%%  lock2 %3.0f%%  iris %s  face %s  expo %d gain %d sw x%.1f  yaw %s pitch %s" % (
                 now - t_start, n / (now - t_start), st.median(log["infer_ms"][-30:]),
                 100 * log["cam1_ok"] / max(n, 1), 100 * log["cam2_ok"] / max(log["cam2_frames"], 1),
-                "%.1f" % iris if iris else "  - ", "%.0f" % face_mean if face_mean is not None else " - ", expo, gain,
+                "%.1f" % iris if iris else "  - ", "%.0f" % face_mean if face_mean is not None else " - ", expo, gain, dgain,
                 "%+.0f" % log["yaw"][-1] if res.ok else "-", "%+.0f" % log["pitch"][-1] if res.ok else "-"), flush=True)
             last_print = now
 finally:

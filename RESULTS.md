@@ -126,6 +126,7 @@ Subject held the carrier board by hand, ~50–65 cm, room lit by monitors only.
 | sitting1, 180 s | finding the camera; sensor-only exposure | 18% | 0% | 12.7 (6.1) | −36…+43 | −33…+53 | **28** |
 | sitting2, 300 s | moving around, + software gain | 45% | 51% | 13.0 (4.7) | −57…+37 | −43…+60 | 110 |
 | **sitting3, 120 s** | **seated, mostly still** | **100%** | **100%** | **9.1 (8.6)** | **−6…+9** | **−9…0** | 110 |
+| **sitting4, 120 s** | **seated, FILL LIGHTS on** | **100%** | **100%** | **9.0 (8.5)** | **−8…+4** | **−11…+2** | 134 (×2.0 sw) |
 
 Sitting 3 is the number: **797 frames, not one lost on either camera**,
 tracking carried 770 of them (27 detector runs, all colour hits, the gray
@@ -137,6 +138,17 @@ calipered, so that is a disparity, not a distance.
 C920's 8.3 px (720p) and 13.2 px (1080p). The full 3280x2464 mode would
 double it at the cost of 4x the pixels to unpack; the half-res crop-from-
 full idea of 2026-08-16 applies here unchanged.
+
+**Sitting 4 repeated sitting 3 with white fill lights on the face** (same
+tool, AE fixed to move one control per step): identical lock, identical iris
+(9.0 px p50, 8.5 p5), head still within ±8°, nose disparity 310 px. The
+sensor-delivered face brightness roughly **doubled (28 → ~67)** and the
+software brightening needed fell from ×3.5 to **×2.0** — but exposure and
+gain were still pinned at 3300 / 232 for the whole run. Ordinary room fill
+is not enough to bring an IMX219 at 30 fps off its ceiling at 60 cm; the
+850 nm lamp (or a lot more visible light) still has to be measured.
+Detector: 27 runs, 27 colour hits, gray retry never fired — under white
+light the colour path is the right one, as 2026-10-04 predicted.
 
 **Light is the problem, not the sensor.** The IMX219 ran pinned at its
 maximum (exposure 3300 lines ≈ 33 ms, analogue gain 232) in every run and
