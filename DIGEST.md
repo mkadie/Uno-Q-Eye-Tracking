@@ -390,6 +390,9 @@ costs the model 9 ms. First sitting (`bin/csiface`, 2 min seated): the project's
 landmark model lock **100% on both NoIR cameras**, iris 9 px at ~60 cm, but
 only with the sensor at maximum exposure/gain plus ×3.5 software brightening
 — the room is dark to it, so the lamp's 850 nm LED is the next experiment.
+The gaze talker then ran end to end on it (`bin/talker --camera csi`): 9/9
+calibration points, 60 dwell selections, p50 312 px off cell centre —
+the same spread the C920 gave, so the noise is the method, not the sensor.
 Still unmeasured: FOV, calipered baseline. Original notes follow.
 
 ### As written 2026-10-04

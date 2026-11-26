@@ -92,7 +92,12 @@ Last updated: **2026-11-26** — the board came back on a NEW network (DHCP, `19
 > brightening, because the room is dark to it. Fill lights (sitting 4) halved
 > the brightening to ×2 and changed nothing else; the sensor stayed pinned.
 > NEXT: the same sitting with the lamp's 850 nm LED on (more LEDs arrive
-> Monday 2026-12-01).** Still unmeasured: FOV, calipered baseline,
+> Monday 2026-12-01).** **THE TALKER RUNS BY GAZE ON THE CSI CAMERA:**
+> `bin/talker --camera csi --quiet --menu talker/menus/base_fruitjam.menu
+> --sounds talker --dwell 1.2 --points 9` — 9/9 calibration points, 60 dwell
+> selections, p50 312 px off cell centre (RESULTS.md §7). Same noise as the
+> C920: the method, not the camera. Start it with `PYTHONUNBUFFERED=1` and
+> stop it with SIGTERM (prints the report). No sound card on the board. Still unmeasured: FOV, calipered baseline,
 > exposure behaviour with real light. Live test: `bin/csiface --arm
 > /tmp/csiface_go --record /tmp/rec` then `touch /tmp/csiface_go` to start;
 > captures are faces, pull them to `captures/` (gitignored), never commit.

@@ -34,6 +34,9 @@ capture** (two sensors at 30 fps + ONE landmark model + front-end = 84% CPU;
 two landmark runs do not fit -- one camera for eyes, one for tag-only head
 pose), and **an IR feed is monochrome, so set `detect_input="gray"`
 explicitly** rather than paying the colour-then-gray fallback on every frame.
+`bin/talker --camera csi` runs the whole gaze talker on CSI camera 1 through
+`spike/csi_camera.py` (measured 2026-11-26: 9/9 calibration, 60 selections,
+p50 312 px off centre — the C920's spread, on a different sensor).
 
 ## Run order — each gates the next
 

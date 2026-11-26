@@ -172,6 +172,49 @@ pattern that is in your own ssh command line kills your own session. The
 canvas-from-the-render-loop recorder (`--record`) exists because the board
 has no screenshot tool, same as `bin/talker --record`.
 
+## 7. The gaze talker runs on the NoIR camera — 60 dwell selections, p50 312 px off centre
+
+`bin/talker --camera csi` (new flag; `spike/csi_camera.py` gives the IMX219
+the same `open/read/close` contract as `camera.Camera`, raw V4L2, 30 fps,
+software gain with a one-rung-per-step AE). Subject seated ~60 cm, fill
+lights on, `--dwell 1.2 --points 9`, `--quiet` (no sound card on the board
+today). Canvas + camera frame recorded every 2 s (`captures/talker_run3`,
+gitignored: faces).
+
+**Calibration: 9 of 9 points accepted on time, 28–29 of 30 samples each,
+`no_face` the scarce reason.** Linear mapper, 6 features. Then the subject
+used the board for ~5 minutes:
+
+| | |
+|---|---|
+| selections by dwell | **60** (Yes 24, No 16, Play 7, Bathroom 6, Please/Thank you 3, Food/Drink 2, Back 2) |
+| offset from cell centre | **p50 312 px (6.2°)**, p95 588 px (11.6°), worst 939 px |
+| landed in the outer third of the cell | 52 of 60 |
+| trail spread, last 90 samples | ~1320 × 680 px throughout |
+
+Degrees use `viewing_distance_mm = 504` from config; today's distance was not
+measured, so **believe the pixels**. For scale: a cell is 640 × 540 px and the
+margin to its edge is 230 px, so a p50 of 312 px means the median selection
+sat outside the inner two-thirds of its cell — it selected the right cell
+because the board is 3 × 2, not because the estimate was tight. That is the
+same picture the C920 gave (2026-10-04: median trail 1464 × 906 px while
+locked, 26% settled frames), now reproduced on a different sensor, a
+different lens, a different resolution and a raw-Bayer front-end. **The
+noise is in the method, not the camera.**
+
+Two things the run changed in the tool, both worth keeping:
+
+- **A failed calibration point is retried once, then skipped**, and the
+  fit needs 7 of 9. Before this, one blink-heavy or face-lost point aborted
+  the whole calibration — it did so twice tonight before the subject had
+  found the dots.
+- **SIGTERM ends a session like `q`**, so a run stopped over ssh prints its
+  selection report instead of dying in a traceback.
+
+Operational: `print` to a redirected file is block-buffered, so the log
+shows nothing until exit — start the talker with `PYTHONUNBUFFERED=1` when
+watching from ssh. The recorder (`--record --record-cam`) is the live view.
+
 ## Not measured here — still open before any stereo code
 
 - Lens FOV, and iris pixel count at 500–650 mm **with the lamp** (section 6

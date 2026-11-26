@@ -474,14 +474,28 @@ def calibrate(cam, be, cfg, canvas, n_pts, rng, tracker=None,
                                       cfg["screen"]["height_px"]), rng)
     X, y = [], []
     for i, pt in enumerate(pts):
-        got = collect_point(cam, be, cfg, canvas, pt,
-                            "%d / %d" % (i + 1, len(pts)), tracker=tracker,
-                            intr=intr)
+        # One blink-heavy or face-lost point used to abort the WHOLE
+        # calibration (2026-11-26: twice in a row, on the CSI camera, before
+        # the subject had even found the dots). Retry the point once, then
+        # skip it: the linear model needs 7 rows and a 9-point grid has two
+        # to spare.
+        got = None
+        for attempt in range(2):
+            got = collect_point(cam, be, cfg, canvas, pt,
+                                "%d / %d" % (i + 1, len(pts)), tracker=tracker,
+                                intr=intr)
+            if got is not None:
+                break
+            if attempt == 0:
+                print("  retrying point %d" % (i + 1))
         if got is None:
-            return None
+            print("  point %d SKIPPED" % (i + 1))
+            continue
         X.append(got)
         y.append(pt)
-    if len(X) < 4:
+    if len(X) < 7:
+        print("  only %d of %d points collected; need 7 for the linear fit"
+              % (len(X), len(pts)))
         return None
     # Same model class throughout -- only WHICH TWO COLUMNS it reads changes,
     # which is what keeps the comparison honest.
@@ -544,6 +558,9 @@ def main():
                     help="root holding button_sounds/ (default: next to the menu)")
     ap.add_argument("--quiet", action="store_true", help="print instead of speaking")
     ap.add_argument("--windowed", action="store_true")
+    ap.add_argument("--camera", choices=("uvc", "csi"), default="uvc",
+                    help="uvc = the C920 in config.toml; csi = IMX219 cam 1 on the "
+                         "media carrier (spike/csi_camera.py), raw V4L2, 1640x1232")
     ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
     # Derived here, at the top, because half a dozen branches below read it
@@ -588,6 +605,10 @@ def main():
         signal.signal(signal.SIGUSR1, lambda *_: want_shot.__setitem__("now", True))
         print("recording to %s -- kill -USR1 %d to grab a frame"
               % (args.record, os.getpid()))
+    # SIGTERM ends the session like 'q' does, so a run stopped from ssh still
+    # prints its selection report instead of dying in a traceback.
+    stop = {"now": False}
+    signal.signal(signal.SIGTERM, lambda *_: stop.__setitem__("now", True))
     shot_n = 0
     last_auto = 0.0
     last_gx, last_gy = W // 2, H // 2   # where a lost tag holds the pointer
@@ -626,9 +647,17 @@ def main():
     intr = None
     if not args.mouse:
         c = cfg["camera"]
-        cam = camera.Camera(c["device"], c["width"], c["height"], c["fps"],
-                            c["fourcc"], c["exposure"], c["focus"],
-                            c["gain"]).open()
+        if args.camera == "csi":
+            # MEASURED 2026-11-26: the IMX219 sits at max exposure/gain in every
+            # room tried and still needs software brightening; CsiCamera does
+            # that itself. The face mesh locked 100% on it seated (RESULTS.md).
+            from spike.csi_camera import CsiCamera
+            cam = CsiCamera(cam=1).open()
+            print("camera: CSI IMX219 cam 1, 1640x1232 raw Bayer, 30 fps")
+        else:
+            cam = camera.Camera(c["device"], c["width"], c["height"], c["fps"],
+                                c["fourcc"], c["exposure"], c["focus"],
+                                c["gain"]).open()
         if head:
             # No backend at all. Head mode runs no inference -- the whole
             # cost is one ArUco scan of a small crop -- so loading LiteRT
@@ -939,7 +968,7 @@ def main():
         if clicked:
             exit_armed_until = 0.0       # a press anywhere else disarms
 
-        if k == ord('q'):
+        if k == ord('q') or stop["now"]:
             break
         if k == ord('m'):
             # Only a real toggle when there is something to toggle to.
