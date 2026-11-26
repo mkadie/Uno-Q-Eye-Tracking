@@ -17,6 +17,8 @@ import json
 import os
 import sys
 
+import time
+
 import cv2
 import numpy as np
 
@@ -44,7 +46,11 @@ def find(gray):
     return found, corners
 
 
-def capture(device=0, width=1920, height=1080, want=20, csi=None):
+def capture(device=0, width=1920, height=1080, want=20, csi=None, auto=False):
+    """auto=True keeps frames by itself: board found, corners sharp, and the
+    board has MOVED at least 120 px since the last keep, at most one per
+    second. One person can then calibrate alone by walking the board through
+    the frame -- the SPACE key needs a second pair of hands at the bench."""
     shots = SHOTS if csi is None else CSI_SHOTS % csi
     os.makedirs(shots, exist_ok=True)
     if csi is not None:
@@ -80,17 +86,30 @@ def capture(device=0, width=1920, height=1080, want=20, csi=None):
 """ % want)
 
     kept = len(glob.glob(os.path.join(shots, "*.png")))
+    last_c, last_t = None, 0.0
     while True:
         okf, frame = read()
         if not okf or frame is None:
             continue
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         found, corners = find(gray)
+        auto_keep = False
+        if auto and found:
+            c = corners.reshape(-1, 2).mean(axis=0)
+            moved = last_c is None or np.hypot(*(c - last_c)) > 120.0
+            # sharpness: Laplacian variance inside the board's bounding box
+            x0, y0 = corners.reshape(-1, 2).min(axis=0).astype(int)
+            x1, y1 = corners.reshape(-1, 2).max(axis=0).astype(int)
+            sharp = cv2.Laplacian(gray[max(y0, 0):y1 + 1, max(x0, 0):x1 + 1], cv2.CV_64F).var()
+            if moved and sharp > 60.0 and time.time() - last_t > 1.0:
+                auto_keep = True
+                last_c, last_t = c, time.time()
         view = frame.copy()
         if found:
             cv2.drawChessboardCorners(view, (COLS, ROWS), corners, found)
         cv2.putText(view, "kept %d/%d   %s" % (kept, want,
-                    "BOARD FOUND - SPACE to keep" if found else "no board"),
+                    ("BOARD FOUND - move it, auto-keeping" if auto else
+                     "BOARD FOUND - SPACE to keep") if found else "no board"),
                     (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9,
                     (0, 220, 0) if found else (0, 0, 220), 2)
         if view.shape[1] > 1280:     # the board's monitor is 1920x1080
@@ -99,12 +118,14 @@ def capture(device=0, width=1920, height=1080, want=20, csi=None):
         k = cv2.waitKey(1) & 0xFF
         if k == ord("q"):
             break
-        if k == ord(" ") and found:
+        if (k == ord(" ") and found) or auto_keep:
             cv2.imwrite(os.path.join(shots, "shot_%03d.png" % kept), frame)
             kept += 1
-            print("  kept %d" % kept)
+            print("  kept %d" % kept, flush=True)
             if kept >= want:
-                print("  that is enough -- press q, then run: solve")
+                print("  that is enough -- %s" % ("stopping" if auto else "press q, then run: solve"))
+                if auto:
+                    break
     release()
     cv2.destroyAllWindows()
 
@@ -183,17 +204,19 @@ def solve(csi=None):
 
 
 if __name__ == "__main__":
-    # capture [N]      UVC camera index N (default 0)
-    # capture csi [N]  CSI camera N (default 1) through spike.csi_camera
-    # solve [csi [N]]
+    # capture [N] [--auto]      UVC camera index N (default 0)
+    # capture csi [N] [--auto]  CSI camera N (default 1) through spike.csi_camera
+    # solve [csi [N]]           --auto keeps frames itself (one person)
     mode = sys.argv[1] if len(sys.argv) > 1 else "capture"
     rest = sys.argv[2:]
     csi = None
     if rest and rest[0] == "csi":
         csi = int(rest[1]) if len(rest) > 1 else 1
         rest = rest[2:]
+    auto = "--auto" in rest
+    rest = [r for r in rest if r != "--auto"]
     if mode == "capture":
-        capture(device=int(rest[0]) if rest else 0, csi=csi)
+        capture(device=int(rest[0]) if rest else 0, csi=csi, auto=auto)
     elif mode == "solve":
         solve(csi=csi)
     else:
