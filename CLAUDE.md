@@ -15,15 +15,25 @@ Hardware: UNO Q 4GB (QRB2210, 4x Cortex-A53 @ 2.0 GHz, **Adreno 702 GPU**,
 **no NPU**). Logitech C920x on USB. A separate CircuitPython board
 does breath sensing over I2C and is the USB HID endpoint.
 
-**A media carrier board with two CSI ports and two NoIR cameras arrived
-2026-10-04.** Nothing about them is measured yet -- not the sensor, not the
-lens FOV, not the baseline, not whether both ports stream at once. See
-RESTART.md for what to record first. Two things are known in advance and both
-matter: **the blocker is compute, not capture** (the landmark model is 46.6 ms
-and 97% of the pipeline, the GPU measured 0.54x the CPU, so do NOT design for
-two landmark runs -- one camera for eyes, one for tag-only head pose), and
-**an IR feed is monochrome, so set `detect_input="gray"` explicitly** rather
-than paying the colour-then-gray fallback on every frame.
+**A media carrier board with two CSI ports and two IMX219 NoIR cameras
+arrived 2026-10-04 and was MEASURED 2026-11-26** (RESULTS.md top). Both
+stream at once at 60 fps for 6% CPU -- **but only as raw 10-bit Bayer
+through two hand-built camss paths (`bin/csisetup`)**; libcamera routes both
+sensors through `csid0` and cannot open the second camera, and its software
+ISP costs ~1.2 cores per stream. Unpack with `cv2.resize(INTER_NEAREST)` on
+the 2056-byte rows (3.5 ms), never numpy bit-ops (49 ms). Run the sensors at
+30 fps (`vertical_blanking=2182`, set after the pad formats): at 60 the DMA
+alone costs the landmark model 9 ms. The face mesh locks 100% on both
+cameras with a seated subject (`bin/csiface`), iris 9 px at ~60 cm, but the
+sensor sat pinned at max exposure/gain and still needed x3.5 software
+brightening: **light, not the sensor, is the limit** -- the lamp's 850 nm LED
+is what these sensors can see. Still unmeasured: lens FOV, calipered
+baseline (the carrier mounts INVERTED), exposure behaviour in real light.
+Two things known in advance still hold: **the blocker is compute, not
+capture** (two sensors at 30 fps + ONE landmark model + front-end = 84% CPU;
+two landmark runs do not fit -- one camera for eyes, one for tag-only head
+pose), and **an IR feed is monochrome, so set `detect_input="gray"`
+explicitly** rather than paying the colour-then-gray fallback on every frame.
 
 ## Run order — each gates the next
 
