@@ -26,8 +26,10 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 DUR=${SITTING_SECONDS:-270}
 M='$HOME/unoq-gaze-spike/talker/menus/base_fruitjam.menu'; S='$HOME/unoq-gaze-spike/talker'
 HEARD=/tmp/bench-heard.log
-wait_for_word(){ # wait_for_word WORD TIMEOUT_S  -- a NEW line in the listener log containing WORD alone or first
-  local word=$1 limit=$2 start; start=$(wc -l < $HEARD 2>/dev/null || echo 0); local t0=$(date +%s)
+wait_for_word(){ # wait_for_word WORD TIMEOUT_S  -- a NEW line in the listener log, counted from NOW.
+  # Call it AFTER the spoken prompt has finished: the mic hears the speakers
+  # too, and a prompt that says "go" would otherwise answer itself.
+  local word=$1 limit=$2 start; sleep 1.5; start=$(wc -l < $HEARD 2>/dev/null || echo 0); local t0=$(date +%s)
   while [ $(( $(date +%s) - t0 )) -lt "$limit" ]; do
     if tail -n +$((start + 1)) $HEARD 2>/dev/null | grep -Eqw "^[0-9:]+ (.* )?$word( .*)?$" ; then
       tail -n +$((start + 1)) $HEARD | grep -Ewv "no $word" | grep -Eqw "$word" && return 0; fi
