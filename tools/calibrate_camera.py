@@ -209,12 +209,12 @@ if __name__ == "__main__":
     # solve [csi [N]]           --auto keeps frames itself (one person)
     mode = sys.argv[1] if len(sys.argv) > 1 else "capture"
     rest = sys.argv[2:]
-    csi = None
-    if rest and rest[0] == "csi":
-        csi = int(rest[1]) if len(rest) > 1 else 1
-        rest = rest[2:]
     auto = "--auto" in rest
     rest = [r for r in rest if r != "--auto"]
+    csi = None
+    if rest and rest[0] == "csi":
+        csi = int(rest[1]) if len(rest) > 1 and rest[1].isdigit() else 1
+        rest = rest[2:] if len(rest) > 1 and rest[1].isdigit() else rest[1:]
     if mode == "capture":
         capture(device=int(rest[0]) if rest else 0, csi=csi, auto=auto)
     elif mode == "solve":
