@@ -123,17 +123,27 @@ viewing_distance_mm = 504    # CORRECTED 2026-09-21. Was 584 (23 in), which is
 # the screen toward the viewer. Camera axes: x right, y down, z toward the
 # viewer when pitch is 0.
 #
-# UNMEASURED 2026-11-26 -- these are placeholders for a camera sitting on the
-# top bezel, centred. Measure with a tape and set them: an error here is a
-# systematic offset in every compensated point, not a random one.
-camera_x_mm      = 0.0     # + if the lens is right of the screen centre (viewer's right)
-camera_y_mm      = -110.0  # - if ABOVE the screen centre (y is DOWN). 190 mm tall screen -> top bezel ~ -110
-camera_z_mm      = 0.0     # + if the lens is in FRONT of the screen surface, toward the viewer
-camera_pitch_deg = 0.0     # + if the camera is tilted DOWN toward the viewer
-# Cyclopean eye centre in the canonical face model's frame (features._MODEL_3D,
-# mm; nose tip at the origin, eye outer corners at y=32.7, z=-26). The
-# eyeball centre sits ~10 mm behind the corners. A per-person fit can refine
-# this later; the compensation is first-order insensitive to it.
+# MEASURED 2026-11-27. Tape from each lens to four marks drawn by
+# bin/centremark (centre ring, the +-150 mm ticks on the horizontal centre
+# line, the 90 mm tick below centre), solved by least squares with the depth
+# FIXED at the ruler reading of 31 mm (slant distances to the plane cannot
+# resolve depth: 30 mm forward moves them 3 mm). The eight tape readings
+# disagree with each other by up to 9 mm, so take x and y as +-10 mm; the
+# two lenses agree on height to 3 mm, so the carrier is level.
+#
+# Camera 1 (the EYES camera, CSI bus 1) is the one on the viewer's RIGHT:
+# in upright frames the nose sat 335 px further right in its image than in
+# camera 2's, and a camera sees things further right when it is itself
+# further left in its own frame, i.e. on the viewer's right. (A lens-cover
+# check was attempted twice and nobody was at the bench either time.)
+camera_x_mm      = 91.0    # viewer's right of centre
+camera_y_mm      = -144.0  # 49 mm above the top edge of the 190 mm picture
+camera_z_mm      = 31.0    # lens front stands 31 mm out from the glass (ruler)
+camera_pitch_deg = 0.0     # carrier mounted flat on the bezel (assumed)
+# Camera 2 (viewer's LEFT), for the stereo work later. Baseline 196 mm.
+camera2_x_mm     = -105.0
+camera2_y_mm     = -141.0
+camera2_z_mm     = 31.0
 eye_model_mm     = [0.0, 32.7, -36.0]
 
 [filter]
