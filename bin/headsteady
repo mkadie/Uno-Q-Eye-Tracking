@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""How steady is the HEAD channel on its own, on the CSI camera?
+
+The gaze compensation multiplies every degree of head-pose jitter into ~57 px
+at 600 mm, and the cursor was jumping with the head still (2026-11-27). This
+measures the head channel by itself, in three phases, with a head reticle on
+screen the whole time:
+
+  0  calibrate: 5 dots, point your NOSE at each; affine (yaw, pitch) -> screen
+     (tagtrack.TagMapper, the same six-parameter map the ArUco head mode uses)
+  1  pose noise: hold still on the centre dot for --noise seconds; raw yaw /
+     pitch / distance per frame -> std, lag-1 autocorrelation, implied px
+  2  head pointing, RAW pose shown: --fixations short fixations, nose on the
+     dot; per-fixation scatter about its own mean, offset to the dot
+  3  the same with the pose SMOOTHED (OneEuro) before it drives the pointer
+
+Both the raw and the smoothed estimate are logged on every frame of every
+phase, so each can be scored open-loop too. Cue lines for the person at the
+bench are printed as "CUE: ..." (tools/run_headsteady.sh speaks them).
+
+    bin/headsteady --label L [--noise 10] [--fixations 12] [--hold 2.0]
+                   [--min-cutoff 0.8] [--beta 0.02] [--fast] [--windowed]
+
+Writes board_artifacts/headsteady/<label>_frames.jsonl (numbers only, no
+images) and appends a summary line to board_artifacts/headsteady.jsonl.
+Green zone on the reticle: +-15 deg of the calibration pose. From the
+Maker Faire file (2732 throws): valid rate 95% within 5 deg of max(|yaw|,
+|pitch|), 87-93% out to 20, 73% at 25 and 58% beyond -- the knee is 20-25.
+"""
+import argparse, json, math, os, random, sys, time
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import cv2, numpy as np
+from spike import backends, config, features, nosleep
+from spike.oneeuro import OneEuroFilter2D
+from spike.tagtrack import TagMapper
+from spike.targets import grid_points, shuffled, draw_target
+from spike.csi_camera import CsiCamera
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.environ.setdefault("GAZE_INTRINSICS", os.path.join(ROOT, "camera_intrinsics_csi1.json"))
+WIN = "headsteady"
+GREEN_DEG, AMBER_DEG = 15.0, 25.0
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--label", required=True)
+ap.add_argument("--noise", type=float, default=10.0)
+ap.add_argument("--fixations", type=int, default=12)
+ap.add_argument("--hold", type=float, default=2.5)
+ap.add_argument("--settle", type=float, default=1.0)
+ap.add_argument("--min-cutoff", type=float, default=0.8)
+ap.add_argument("--beta", type=float, default=0.02)
+ap.add_argument("--fast", action="store_true", help="short phases, for a smoke test")
+ap.add_argument("--windowed", action="store_true")
+ap.add_argument("--seed", type=int, default=None)
+a = ap.parse_args()
+if a.fast:
+    a.noise, a.fixations, a.hold = 3.0, 3, 1.0
+
+cfg = config.load()
+W, H = cfg["screen"]["width_px"], cfg["screen"]["height_px"]
+MMX = cfg["screen"]["width_mm"] / float(W)
+rng = np.random.default_rng(a.seed if a.seed is not None else random.randrange(2 ** 31))
+
+def cue(text, extra_wait=1.0):
+    """Print the cue for the runner to speak, show it on screen, and WAIT long
+    enough for it to be said (Piper: ~3 s to synthesise, ~2.6 words/s), then a
+    3-2-1 countdown. 2026-11-26: without this the phases ran ahead of the
+    instructions and the data was of a person still listening."""
+    print("CUE: " + text, flush=True)
+    secs = 3.0 + len(text.split()) / 2.6 + extra_wait
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < secs + 3.0:
+        left = secs + 3.0 - (time.monotonic() - t0)
+        pose = read_pose(); now = time.monotonic()
+        raw_px = smooth_px = None
+        if pose is not None:
+            raw_px, smooth_px = pointer(pose[0], pose[1], now)
+        canvas[:] = (16, 16, 18)
+        # wrap the instruction text
+        words, lines, cur = text.split(), [], ""
+        for w_ in words:
+            if len(cur) + len(w_) > 48: lines.append(cur); cur = w_
+            else: cur = (cur + " " + w_).strip()
+        lines.append(cur)
+        for i, ln in enumerate(lines):
+            cv2.putText(canvas, ln, (int(W * 0.12), int(H * 0.35) + 56 * i), F, 1.3, (230, 230, 235), 2, cv2.LINE_AA)
+        if left <= 3.0:
+            cv2.putText(canvas, "%d" % math.ceil(left), (W // 2 - 30, int(H * 0.8)), F, 3.0, (70, 140, 220), 5, cv2.LINE_AA)
+        draw_reticle(pose)
+        cv2.imshow(WIN, canvas)
+        if (cv2.waitKey(1) & 0xFF) == ord("q"):
+            raise KeyboardInterrupt
+
+def say_log(text):
+    print(text, flush=True)
+
+
+GO_FILE = "/tmp/headsteady_go"
+
+
+def wait_go(text):
+    """Stage gate: print WAITGO for the runner (which speaks `text`, listens for
+    a spoken "go" and touches GO_FILE), show the text on screen with a live
+    reticle meanwhile, and only return when the file appears. The subject
+    asked for this: a stage must not start until they say so."""
+    try: os.remove(GO_FILE)
+    except OSError: pass
+    print("WAITGO: " + text, flush=True)
+    while not os.path.exists(GO_FILE):
+        pose = read_pose(); now = time.monotonic()
+        if pose is not None:
+            pointer(pose[0], pose[1], now)
+        canvas[:] = (16, 16, 18)
+        words, lines, cur = text.split(), [], ""
+        for w_ in words:
+            if len(cur) + len(w_) > 48: lines.append(cur); cur = w_
+            else: cur = (cur + " " + w_).strip()
+        lines.append(cur)
+        for i, ln in enumerate(lines):
+            cv2.putText(canvas, ln, (int(W * 0.12), int(H * 0.35) + 56 * i), F, 1.3, (230, 230, 235), 2, cv2.LINE_AA)
+        cv2.putText(canvas, 'say  "GO"  when you are ready', (int(W * 0.12), int(H * 0.8)), F, 1.6, (60, 200, 60), 3, cv2.LINE_AA)
+        draw_reticle(pose)
+        cv2.imshow(WIN, canvas)
+        if (cv2.waitKey(50) & 0xFF) == ord("q"):
+            raise KeyboardInterrupt
+    try: os.remove(GO_FILE)
+    except OSError: pass
+
+be = backends.create(prefer=cfg["inference"]["backend"])
+cam = CsiCamera(cam=1).open()
+cv2.namedWindow(WIN, cv2.WINDOW_NORMAL | cv2.WINDOW_GUI_NORMAL)
+if not a.windowed:
+    cv2.setWindowProperty(WIN, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
+nosleep.hold(verbose=False)
+canvas = np.zeros((H, W, 3), np.uint8)
+F = cv2.FONT_HERSHEY_SIMPLEX
+os.makedirs(os.path.join(ROOT, "board_artifacts/headsteady"), exist_ok=True)
+frames_path = os.path.join(ROOT, "board_artifacts/headsteady/%s_frames.jsonl" % a.label)
+flog = open(frames_path, "w")
+size = cfg["inference"]["input_size"]
+stats = {"frames": 0, "ok": 0}
+filt = OneEuroFilter2D(a.min_cutoff, a.beta, cfg["filter"].get("d_cutoff", 1.0))
+state = {"phase": "init", "target": None, "mapper": None, "cal_pose": None, "smooth": None, "nose": None, "nose_mapper": None}
+
+
+def read_pose():
+    """One frame -> (yaw_deg, pitch_deg, roll_deg, tz_mm) or None."""
+    frame = cam.read()
+    if frame is None:
+        return None
+    stats["frames"] += 1
+    h, w = frame.shape[:2]
+    s = float(size) / max(h, w)
+    small = cv2.resize(frame, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA) if s < 1 else frame
+    rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
+    res = be.detect(rgb, full=None if s >= 1 else cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    if not res.ok:
+        return None
+    stats["ok"] += 1
+    yaw, pitch, roll, t = features.head_pose(res.landmarks, rgb.shape[1], rgb.shape[0])
+    # nose tip (landmark 1) in normalised image coordinates: the head-pointing
+    # signal the ArUco mode uses, from the face instead of a tag. Logged and
+    # mapped alongside the solvePnP angles so the run says which is steadier.
+    nose = res.landmarks[1, :2]
+    state["nose"] = (float(nose[0]), float(nose[1]))
+    return math.degrees(yaw), math.degrees(pitch), math.degrees(roll), float(abs(t[2]))
+
+
+def pointer(yaw, pitch, now):
+    """(raw_px, smooth_px) for a pose, through the fitted mapper."""
+    m = state["mapper"]
+    sy, sp = filt(yaw, pitch, now)
+    state["smooth"] = (sy, sp)
+    if m is None:
+        return None, None
+    rx, ry = m.map((yaw, pitch)); sx, sy_ = m.map((sy, sp))
+    nm = state["nose_mapper"]
+    state["nose_px"] = None
+    if nm is not None and state["nose"] is not None:
+        nx, ny = nm.map(state["nose"]); state["nose_px"] = (float(nx * W), float(ny * H))
+    return (float(rx * W), float(ry * H)), (float(sx * W), float(sy_ * H))
+
+
+def zone(yaw, pitch):
+    if state["cal_pose"] is None:
+        return (120, 120, 120), 0.0
+    d = max(abs(yaw - state["cal_pose"][0]), abs(pitch - state["cal_pose"][1]))
+    return ((60, 200, 60) if d < GREEN_DEG else (40, 170, 230) if d < AMBER_DEG else (60, 60, 230)), d
+
+
+def draw(target, label, pose, raw_px, smooth_px, show):
+    phase_t = 1.0
+    if target is not None:
+        draw_target(canvas, target, phase_t, label)
+    else:
+        canvas[:] = (16, 16, 18)
+        cv2.putText(canvas, label, (30, 44), F, 0.7, (150, 150, 160), 1, cv2.LINE_AA)
+    draw_reticle(pose)
+    if show == "raw" and raw_px is not None:
+        cv2.circle(canvas, (int(raw_px[0]), int(raw_px[1])), 14, (200, 200, 200), 2, cv2.LINE_AA)
+    if show == "smooth" and smooth_px is not None:
+        cv2.circle(canvas, (int(smooth_px[0]), int(smooth_px[1])), 14, (255, 255, 255), 2, cv2.LINE_AA)
+        if raw_px is not None:
+            cv2.circle(canvas, (int(raw_px[0]), int(raw_px[1])), 4, (110, 110, 110), 1, cv2.LINE_AA)
+    cv2.imshow(WIN, canvas)
+    return (cv2.waitKey(1) & 0xFF) == ord("q")
+
+
+def draw_reticle(pose):
+    # head reticle, top centre: a ring, with a dot displaced by (yaw, pitch) from the calibration pose
+    cx, cy, R = W // 2, 90, 60
+    col, d = zone(*pose[:2]) if pose else ((90, 90, 90), 0.0)
+    cv2.circle(canvas, (cx, cy), R, col, 2, cv2.LINE_AA)
+    cv2.circle(canvas, (cx, cy), int(R * GREEN_DEG / AMBER_DEG), (70, 70, 80), 1, cv2.LINE_AA)
+    if pose and state["cal_pose"] is not None:
+        dx = (pose[0] - state["cal_pose"][0]) / AMBER_DEG * R
+        dy = (pose[1] - state["cal_pose"][1]) / AMBER_DEG * R
+        # yaw to the viewer's left should move the marker left on screen: camera +x is viewer's left, and
+        # solvePnP yaw is positive turning toward camera +x, so negate for a mirror-like reticle
+        cv2.circle(canvas, (int(cx - dx), int(cy + dy)), 7, col, -1, cv2.LINE_AA)
+        cv2.putText(canvas, "head %+.0f / %+.0f deg" % (pose[0] - state["cal_pose"][0], pose[1] - state["cal_pose"][1]),
+                    (cx + R + 16, cy + 6), F, 0.6, col, 1, cv2.LINE_AA)
+    elif pose is None:
+        cv2.putText(canvas, "no face", (cx + R + 16, cy + 6), F, 0.6, (60, 60, 230), 1, cv2.LINE_AA)
+
+
+def log_frame(phase, target, pose, raw_px, smooth_px, fix_id=None):
+    rec = {"t": round(time.time(), 3), "phase": phase, "fix": fix_id,
+           "target": list(target) if target is not None else None,
+           "pose": [round(v, 3) for v in pose] if pose else None,
+           "raw": [round(v, 1) for v in raw_px] if raw_px else None,
+           "smooth": [round(v, 1) for v in smooth_px] if smooth_px else None,
+           "nose": [round(v, 4) for v in state["nose"]] if (pose and state["nose"]) else None,
+           "nose_px": [round(v, 1) for v in state["nose_px"]] if (pose and state.get("nose_px")) else None}
+    flog.write(json.dumps(rec) + "\n")
+
+
+def run_for(seconds, phase, target, label, show, fix_id=None, collect=None, nose_sink=None):
+    """Loop for `seconds`; append (pose, raw, smooth, t) to collect. Returns False on q."""
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < seconds:
+        pose = read_pose(); now = time.monotonic()
+        raw_px = smooth_px = None
+        if pose is not None:
+            raw_px, smooth_px = pointer(pose[0], pose[1], now)
+        if collect is not None:
+            collect.append((now - t0, pose, raw_px, smooth_px))
+            if nose_sink is not None:
+                nose_sink.append(state["nose"] if pose is not None else None)
+        log_frame(phase, target, pose, raw_px, smooth_px, fix_id)
+        if draw(target, label, pose, raw_px, smooth_px, show):
+            return False
+    return True
+
+
+def px_per_deg(tz_mm):
+    return tz_mm * math.tan(math.radians(1.0)) / MMX
+
+
+summary = {"when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "label": a.label,
+           "min_cutoff": a.min_cutoff, "beta": a.beta, "fast": a.fast}
+try:
+    # ---- phase 0: calibrate the head pointer -----------------------------------
+    wait_go("Head steadiness test. Stage one is calibration: five dots, point your NOSE at each one, not just your eyes, and hold until it moves.")
+    pts = [(W // 2, H // 2), (int(W * 0.15), int(H * 0.15)), (int(W * 0.85), int(H * 0.15)),
+           (int(W * 0.15), int(H * 0.85)), (int(W * 0.85), int(H * 0.85))]
+    feats, targs, nose_feats = [], [], []
+    for i, pt in enumerate(pts):
+        got = []; got_nose = []
+        cue("Dot %d of 5. Point your nose at it and hold." % (i + 1), extra_wait=0.0)
+        ok = run_for(1.0 if a.fast else 2.0, "cal_settle", pt, "calibration %d / 5" % (i + 1), None)
+        if not ok: raise KeyboardInterrupt
+        ok = run_for(1.5 if a.fast else 3.0, "cal", pt, "calibration %d / 5  hold" % (i + 1), None, collect=got, nose_sink=got_nose)
+        if not ok: raise KeyboardInterrupt
+        poses = [p for _, p, _, _ in got if p is not None]
+        noses = [n for n in got_nose if n is not None]
+        if len(poses) >= 5:
+            med = np.median(np.array(poses)[:, :2], axis=0)
+            feats.append(med); targs.append((pt[0] / W, pt[1] / H))
+            nose_feats.append(np.median(np.array(noses), axis=0))
+            say_log("  cal point %d: %d samples, yaw %+.1f pitch %+.1f" % (i + 1, len(poses), med[0], med[1]))
+        else:
+            say_log("  cal point %d: only %d samples, skipped" % (i + 1, len(poses)))
+    if len(feats) < 4:
+        cue("Calibration failed, not enough points. Stopping.")
+        raise SystemExit(2)
+    m = TagMapper(); rms = m.fit(np.array(feats), np.array(targs))
+    nm = TagMapper(); nrms = nm.fit(np.array(nose_feats), np.array(targs))
+    state["mapper"] = m; state["nose_mapper"] = nm; state["cal_pose"] = tuple(np.mean(np.array(feats), axis=0))
+    summary["cal_points"] = len(feats); summary["cal_rms_frac"] = round(rms, 4); summary["cal_rms_frac_nose"] = round(nrms, 4)
+    say_log("nose-tip mapper rms %.3f of screen (pose-angle mapper %.3f)" % (nrms, rms))
+    say_log("fitted head mapper on %d points, rms %.3f of screen; centre pose yaw %+.1f pitch %+.1f"
+            % (len(feats), rms, state["cal_pose"][0], state["cal_pose"][1]))
+
+    # ---- phase 1: pose noise, holding still ---------------------------------------
+    wait_go("Calibration done. Stage two: hold completely still and look at the centre dot for %d seconds." % int(a.noise))
+    got = []
+    filt.reset()
+    if not run_for(a.noise + 1.0, "noise", (W // 2, H // 2), "hold still", "smooth", collect=got):
+        raise KeyboardInterrupt
+    rows = [(t, p, r, s) for t, p, r, s in got if p is not None and t > 1.0]
+    if rows:
+        P = np.array([p for _, p, _, _ in rows]); Rpx = np.array([r for _, _, r, _ in rows]); Spx = np.array([s for _, _, _, s in rows])
+        def lag1(x):
+            x = x - x.mean(); return float((x[:-1] * x[1:]).sum() / max((x * x).sum(), 1e-9))
+        tz = float(np.median(P[:, 3])); ppd = px_per_deg(tz)
+        summary["noise"] = {"frames": len(rows), "seconds": round(rows[-1][0] - rows[0][0], 1),
+                            "yaw_sd_deg": round(float(P[:, 0].std()), 3), "pitch_sd_deg": round(float(P[:, 1].std()), 3),
+                            "roll_sd_deg": round(float(P[:, 2].std()), 3), "tz_sd_mm": round(float(P[:, 3].std()), 1),
+                            "tz_median_mm": round(tz, 0), "px_per_deg": round(ppd, 1),
+                            "yaw_lag1": round(lag1(P[:, 0]), 3), "pitch_lag1": round(lag1(P[:, 1]), 3),
+                            "raw_pointer_sd_px": round(float(np.sqrt(Rpx.var(axis=0).sum())), 1),
+                            "smooth_pointer_sd_px": round(float(np.sqrt(Spx.var(axis=0).sum())), 1)}
+        n = summary["noise"]
+        say_log("pose noise, still: yaw sd %.2f deg, pitch sd %.2f deg (lag-1 %.2f / %.2f), tz %.0f mm sd %.1f, "
+                "%.1f px/deg -> raw pointer sd %.0f px, smoothed %.0f px"
+                % (n["yaw_sd_deg"], n["pitch_sd_deg"], n["yaw_lag1"], n["pitch_lag1"], tz, n["tz_sd_mm"], ppd,
+                   n["raw_pointer_sd_px"], n["smooth_pointer_sd_px"]))
+
+    # ---- phases 2 and 3: head pointing, raw then smoothed -----------------------------------
+    def fixation_block(phase, show):
+        targets = [tuple(p) for p in shuffled(grid_points(9, W, H), rng)[0]]
+        extra = [(W // 2, int(H * 0.2)), (W // 2, int(H * 0.8)), (int(W * 0.2), H // 2), (int(W * 0.8), H // 2)]
+        targets = (targets + extra)[:a.fixations]
+        scat_raw, scat_sm, off_raw, off_sm, lock, scat_nose, off_nose = [], [], [], [], [], [], []
+        for i, tg in enumerate(targets):
+            got = []; noses = []
+            if not run_for(a.settle + a.hold, phase, tg, "%s  %d / %d" % (phase, i + 1, len(targets)), show, fix_id=i, collect=got, nose_sink=noses):
+                return None
+            nose_rows = [n for (t, p, r, s), n in zip(got, noses) if t >= a.settle and p is not None and n is not None]
+            if len(nose_rows) >= 4 and state["nose_mapper"] is not None:
+                Np = np.array([state["nose_mapper"].map(n) * np.array([W, H]) for n in nose_rows])
+                scat_nose.append(float(np.sqrt(Np.var(axis=0).sum()))); off_nose.append(float(np.hypot(*(Np.mean(axis=0) - tg))))
+            rows = [(t, p, r, s) for t, p, r, s in got if t >= a.settle]
+            lock.append(np.mean([p is not None for _, p, _, _ in rows]) if rows else 0.0)
+            rows = [x for x in rows if x[1] is not None]
+            if len(rows) < 4:
+                continue
+            Rp = np.array([r for _, _, r, _ in rows]); Sp = np.array([s for _, _, _, s in rows])
+            scat_raw.append(float(np.sqrt(Rp.var(axis=0).sum()))); scat_sm.append(float(np.sqrt(Sp.var(axis=0).sum())))
+            off_raw.append(float(np.hypot(*(Rp.mean(axis=0) - tg)))); off_sm.append(float(np.hypot(*(Sp.mean(axis=0) - tg))))
+        q = lambda v, p: round(float(np.percentile(v, p)), 1) if v else None
+        return {"fixations": len(scat_raw), "lock_rate": round(float(np.mean(lock)), 3) if lock else None,
+                "scatter_raw_px_p50": q(scat_raw, 50), "scatter_smooth_px_p50": q(scat_sm, 50),
+                "offset_raw_px_p50": q(off_raw, 50), "offset_raw_px_p95": q(off_raw, 95),
+                "offset_smooth_px_p50": q(off_sm, 50), "offset_smooth_px_p95": q(off_sm, 95),
+                "scatter_nose_px_p50": q(scat_nose, 50), "offset_nose_px_p50": q(off_nose, 50), "offset_nose_px_p95": q(off_nose, 95)}
+
+    wait_go("Stage three: head pointing. Point your nose at each dot and hold it there until the next one. The grey ring is your head, unsmoothed.")
+    filt.reset(); r2 = fixation_block("point_raw", "raw")
+    if r2 is None: raise KeyboardInterrupt
+    summary["point_raw"] = r2
+    say_log("head pointing RAW shown: %s" % json.dumps(r2))
+    wait_go("Stage four: the same again, and this time the white ring is smoothed.")
+    filt.reset(); r3 = fixation_block("point_smooth", "smooth")
+    if r3 is None: raise KeyboardInterrupt
+    summary["point_smooth"] = r3
+    say_log("head pointing SMOOTHED shown: %s" % json.dumps(r3))
+    cue("Done. Thank you. You can relax.")
+except KeyboardInterrupt:
+    say_log("interrupted")
+finally:
+    summary["frames"] = stats["frames"]; summary["lock_rate_all"] = round(stats["ok"] / max(stats["frames"], 1), 3)
+    flog.close(); cam.close(); be.close(); nosleep.release(); cv2.destroyAllWindows()
+    with open(os.path.join(ROOT, "board_artifacts/headsteady.jsonl"), "a") as f:
+        f.write(json.dumps(summary) + "\n")
+    print("SUMMARY " + json.dumps(summary), flush=True)
