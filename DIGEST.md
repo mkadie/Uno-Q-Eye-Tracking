@@ -393,7 +393,14 @@ only with the sensor at maximum exposure/gain plus ×3.5 software brightening
 The gaze talker then ran end to end on it (`bin/talker --camera csi`): 9/9
 calibration points, 60 dwell selections, p50 312 px off cell centre —
 the same spread the C920 gave, so the noise is the method, not the sensor.
-Still unmeasured: FOV, calipered baseline. Original notes follow.
+**Geometric head compensation (2026-11-27, `spike/headcomp.py`, `bin/talker
+--headcomp`)**: still iris-only calibration, then undo the calibration head
+pose and re-apply the live one. Head moving on cue, same protocol: p95 1104 →
+790 px, worst 1771 → 967, selections 37 → 62 in 4½ min; p50 unchanged
+(347 → 308). Needs this lens's intrinsics (done, 62.1° HFOV) and the
+camera-to-screen geometry (measured). A mirrored camera x axis made it WORSE
+than no compensation — the sign is now pinned by a test.
+Still unmeasured: calipered baseline, pose smoothing. Original notes follow.
 
 ### As written 2026-10-04
 

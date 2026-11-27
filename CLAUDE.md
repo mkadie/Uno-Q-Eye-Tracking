@@ -37,6 +37,13 @@ explicitly** rather than paying the colour-then-gray fallback on every frame.
 `bin/talker --camera csi` runs the whole gaze talker on CSI camera 1 through
 `spike/csi_camera.py` (measured 2026-11-26: 9/9 calibration, 60 selections,
 p50 312 px off centre — the C920's spread, on a different sensor).
+**`--headcomp` (geometric head compensation, `spike/headcomp.py`) is MEASURED
+to cut the head's contribution: same protocol with the head moving, p95
+1104 → 790 px, worst 1771 → 967, selections 37 → 62; the median does not
+move.** Do not put head pose back into the regression (2026-10-04, twice):
+compensate geometrically. The camera faces the viewer, so camera +x is the
+viewer's LEFT — `test_handedness_viewer_right_is_camera_left` guards it;
+getting it wrong made things worse than no compensation.
 
 ## Run order — each gates the next
 

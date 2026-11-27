@@ -215,6 +215,70 @@ Operational: `print` to a redirected file is block-buffered, so the log
 shows nothing until exit — start the talker with `PYTHONUNBUFFERED=1` when
 watching from ssh. The recorder (`--record --record-cam`) is the live view.
 
+## 8. Geometric head compensation: p95 1104 → 790 px, worst 1771 → 967, 37 → 62 selections
+
+2026-11-27, 01:40–02:02. Four sittings of `bin/talker --camera csi`, same
+subject, same seat, fill lights, carrier fixed to the monitor, IMX219
+intrinsics and `[screen_geometry]` measured (above). Each sitting: 9-point
+still calibration, then 4½ minutes on the 3×2 board with the head-movement
+protocol SPOKEN from the dev machine (`tools/run_sitting.sh`): still → turn
+~20° left → turn right → lean in → lean back → still. The talker logs the
+offset of every dwell selection from the centre of the cell it landed in.
+
+| sitting | mapper | selections | p50 | p95 | worst | outer third |
+|---|---|---|---|---|---|---|
+| A_still | linear, 6 features | 38 | 330 px | 837 px | 950 px | 32/38 |
+| B_headcomp | iris-only + compensation, **x mirrored** | 38 | 372 px | 1229 px | 1632 px | 34/38 |
+| A_still_v2 | linear, 6 features | 37 | 347 px | 1104 px | 1771 px | 35/37 |
+| **B_headcomp_v2** | **iris-only + compensation, fixed** | **62** | **308 px** | **790 px** | **967 px** | 47/62 |
+
+**Read A_still_v2 against B_headcomp_v2 — those two ran under the identical
+runner.** (A_still's runner shell was broken by an edit mid-run, so its
+cues went silent for 2½ minutes and its still phase ran long, which
+flatters its tail.) With the head moving on cue:
+
+- **p95 down 28%** (1104 → 790 px) and **worst down 45%** (1771 → 967).
+  The tail is the head; the compensation took most of it out.
+- **p50 barely moved** (347 → 308 px). The median was never the head: it is
+  the bias/drift the faire measured (scatter/error 0.22), and nothing
+  geometric about the head touches it.
+- **68% more selections in the same 4½ minutes** (37 → 62). A dwell has to
+  survive 1.2 s inside one cell; a cursor that stops swinging with the head
+  completes more of them. That is the number a user would feel.
+- Compensator fell back to the raw point on **0 of 984 frames** (5 of 989
+  in the mirrored run).
+
+**The mirrored run is the control nobody planned.** `x_c = +x_s` instead of
+`−x_s` applies the correction with the wrong sign, which should roughly
+DOUBLE the head's contribution — and B_headcomp's tail (1229 / 1632) sits
+above both uncompensated runs. One sign, 440 px of p95. The synthetic tests
+passed either way because they used the same convention on both sides;
+`test_handedness_viewer_right_is_camera_left` now pins the physical fact.
+
+**Caveats, in order of how much they could move these numbers:**
+
+1. One subject, one sitting each. The B_headcomp_v2 calibration eye centre
+   was at 590 mm; B_headcomp's at 764 mm; distance moved between runs.
+2. Head pose is the face mesh's solvePnP, unsmoothed. The compensator
+   inherits its jitter; the OneEuro filter downstream is all that stands
+   against it. Smoothing the pose (or the second camera) is the next lever.
+3. The eye-centre offset in the face model is a guess (−36 mm behind the
+   nose tip); the per-person fit does not exist yet.
+4. `[screen_geometry]` is good to ~10 mm; pitch assumed 0.
+5. Offset-from-cell-centre counts only COMPLETED dwells, so it understates
+   how bad the uncompensated runs were: the selections that never completed
+   because the cursor swung out of the cell are the missing 25.
+
+**Operational lessons from the night, each paid for:**
+
+- Never edit a shell script while a shell is executing it: bash reads the
+  file incrementally and the running instance breaks mid-line.
+- The microphone hears the speakers. The runner now counts listener lines
+  from after its own prompt — and an out-of-band announcement containing
+  "go" or "ready" while a runner is listening WILL start it (02:55 tonight).
+  Keep the keyword words out of anything spoken while waiting for one.
+- `print` to a redirected log is block-buffered; `PYTHONUNBUFFERED=1`.
+
 ## Not measured here — still open before any stereo code
 
 - Lens FOV, and iris pixel count at 500–650 mm **with the lamp** (section 6

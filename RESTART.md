@@ -78,7 +78,18 @@ Last updated: **2026-11-27** (snapshot; see the first block) — 2026-11-26: the
 > reconciling: 50-70 cm (measured band is 50-65), a 4x2 grid (the gaze build
 > is 3x2), and a 27 Sep date for head tracking (built 30 Sep).
 
-> **2026-11-27 SNAPSHOT — HEAD COMPENSATION BUILT, PREREQUISITES MEASURED, SITTING NOT YET RUN.**
+> **2026-11-27 02:02 — HEAD COMPENSATION MEASURED, AND IT WORKS ON THE TAIL.** Same
+> runner, same protocol, head moving on cue: uncompensated p50 347 / p95 1104 /
+> worst 1771 px, 37 selections; compensated **p50 308 / p95 790 / worst 967 px,
+> 62 selections** (RESULTS.md §8). A first compensated run with the camera x
+> axis MIRRORED was worse than both (p95 1229) — one sign, fixed in
+> `spike/headcomp.py`, pinned by `test_handedness_viewer_right_is_camera_left`.
+> The median did not move: that is the bias the faire measured, not the head.
+> **NEXT levers, in order:** smooth the solvePnP pose (or take pose from the
+> second camera), per-person eye-centre fit, repeat with the 850 nm lamp.
+> Everything below this block was written before the sittings.
+
+> **2026-11-27 SNAPSHOT — HEAD COMPENSATION BUILT, PREREQUISITES MEASURED (pre-sitting).**
 > After the talker reproduced the C920's spread on the CSI camera (60 selections,
 > p50 312 px off centre — RESULTS.md §7), the next idea is geometric head
 > compensation, done as GEOMETRY and not as regression features (the regression
