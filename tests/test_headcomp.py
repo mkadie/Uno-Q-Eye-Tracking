@@ -152,3 +152,17 @@ def test_sideways_shift_is_compensated_whatever_the_depth_error():
     R, tt = pose(0.0, 0.0, 0.0, (120.0, 20.0, 600.0))
     f = feat_for(looking_at((960, 540), R, tt), R, tt * [1, 1, 1.3])
     assert np.hypot(*(np.subtract(comp.predict(f), (960, 540)))) < 1e-6
+
+
+def test_handedness_viewer_right_is_camera_left():
+    """Physical fact the synthetic round trips cannot check: a point on the
+    viewer's RIGHT half of the screen must have NEGATIVE camera x, because the
+    lens faces the viewer. Getting this wrong flips every compensation."""
+    p = GEO.px_to_cam(W - 1, H / 2)            # right edge of the screen, viewer's right
+    assert p[0] < 0, p
+    p = GEO.px_to_cam(0, H / 2)                 # left edge
+    assert p[0] > 0, p
+    # and the lens at +91 mm (viewer's right) sees the screen CENTRE on its right: +x
+    g = hc.ScreenGeometry(W, H, 338.0, 190.0, camera_x_mm=91.0, camera_y_mm=-144.0, camera_z_mm=31.0)
+    c = g.px_to_cam(W / 2, H / 2)
+    assert c[0] > 0 and c[1] > 0 and c[2] < 0, c   # centre is right of, below, and behind the lens plane

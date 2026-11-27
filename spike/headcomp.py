@@ -41,8 +41,9 @@ WHAT IT NEEDS, AND WHAT IT COSTS IF THEY ARE WRONG.
     the second camera supplies pose stereoscopically.
 
 Coordinates: camera frame is OpenCV's (x right, y DOWN, z forward out of the
-lens). Screen frame: origin at the active-area centre, x to the viewer's
-right, y DOWN, z out of the screen toward the viewer. Euler convention is
+lens) -- and because the lens faces the viewer, camera +x is the VIEWER'S
+LEFT. Screen frame: origin at the active-area centre, x to the viewer's
+right, y DOWN, z out of the screen toward the viewer. So x_c = -x_s. Euler convention is
 features.head_pose()'s: angles of R_rel = N @ R_raw, decomposed ZYX, i.e.
 R_rel = Rz(roll) @ Ry(yaw) @ Rx(pitch), N = diag(1, -1, -1).
 """
@@ -101,12 +102,22 @@ class ScreenGeometry(object):
         self.mmx, self.mmy = width_mm / self.W, height_mm / self.H
         self.C = np.array([camera_x_mm, camera_y_mm, camera_z_mm], dtype=np.float64)
         th = math.radians(camera_pitch_deg)
-        # camera axes expressed in the SCREEN frame. Pitch > 0 tilts the lens
-        # down toward the viewer: z_c swings from +n toward +y (down).
-        x_c = np.array([1.0, 0.0, 0.0])
+        # Camera axes expressed in the SCREEN frame. The camera FACES the
+        # viewer, so its right (+x, image right) is the viewer's LEFT: x_c is
+        # -x_s. MEASURED 2026-11-27, the hard way: with x_c = +x_s the
+        # compensation moved every point the wrong way under a head turn and
+        # sitting B came out worse than the uncompensated A (p95 1229 vs
+        # 837 px). The synthetic tests could not see it because they used
+        # the same convention on both sides; test_handedness pins it now.
+        # The screen frame (x right, y down, z toward viewer) is left-handed
+        # and the camera frame (OpenCV) is right-handed, so Rc has det -1;
+        # it is a change of coordinates, not a rotation, and that is fine.
+        # Pitch > 0 tilts the lens down toward the viewer: z_c swings from +n
+        # toward +y (down).
+        x_c = np.array([-1.0, 0.0, 0.0])
         y_c = np.array([0.0, math.cos(th), -math.sin(th)])
         z_c = np.array([0.0, math.sin(th), math.cos(th)])
-        self.Rc = np.stack([x_c, y_c, z_c], axis=1)     # cam -> screen
+        self.Rc = np.stack([x_c, y_c, z_c], axis=1)     # cam -> screen (orthogonal, det -1)
         self.n = np.array([0.0, 0.0, 1.0])
 
     @classmethod
