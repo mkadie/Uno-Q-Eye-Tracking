@@ -279,6 +279,77 @@ passed either way because they used the same convention on both sides;
   Keep the keyword words out of anything spoken while waiting for one.
 - `print` to a redirected log is block-buffered; `PYTHONUNBUFFERED=1`.
 
+## 9. The head channel alone: 0.8° of estimator jitter, ~100 px of pointer scatter, and a poor affine
+
+2026-11-26 18:26–18:32 PST (`bin/headsteady --label head2`, CSI cam 1, fill
+lights, subject seated ~680 mm, every stage released by a spoken "go").
+Head pose = `features.head_pose()` solvePnP on six face-mesh points with the
+IMX219 intrinsics. Per-frame log: `board_artifacts/headsteady/head2_frames.jsonl`.
+
+**Why this was run.** The compensated gaze cursor "jumped more than the head
+moved" (B2). The compensator multiplies pose jitter by ~67 px/deg at this
+distance, so the pose estimator's own noise, with the head genuinely still,
+had to be measured on its own. Two earlier attempts are void: the first ran
+with the board's screen locked on the login greeter (22° yaw sd — a person
+looking for the dots, plus one solver glitch to tz = 22 mm), the second in
+`--fast` mode outran its spoken instructions. Both are in the jsonl files as
+`rehearsal*` and should not be read as measurements.
+
+| phase | what the subject did | result |
+|---|---|---|
+| still, 10 s | held still on the centre dot | **yaw sd 0.80°, pitch sd 0.63°, roll 0.18°, distance sd 2.6 mm**; lag-1 0.28 / 0.56 |
+| | frame-to-frame (high-pass) part of that | yaw 0.74°, pitch 0.42° — **the jitter IS the estimator**, slow wander adds little |
+| | as a pointer | **84 px sd raw, 66 px smoothed** (67 px/deg) |
+| pointing, raw ring, 12 dots | nose on each dot, 2.5 s | scatter **102 px** p50; offset to dot 324 px p50 / 610 p95 |
+| pointing, smoothed ring, 12 dots | same | scatter **101 px**; offset **144 px p50 / 408 p95** |
+| nose-tip pointer (open loop, both blocks) | landmark 1 image position → affine | scatter 81 / 69 px, offset 605 / 440 px p50 |
+| calibration, 5 dots | affine fit RMS | pose angles **0.175** of screen, nose tip **0.112** (ArUco tag, Sept: 0.036–0.079) |
+
+**What it says.**
+
+1. **The solvePnP pose is good to ~0.7° per frame, and that is most of the
+   pointer scatter.** 70 px of the 100 px fixation scatter is frame-to-frame
+   jitter; the head itself wanders only ~30 px more. So the compensator was
+   injecting ~70 px rms of head-pose noise into the gaze cursor — real, and
+   about a quarter of the gaze p50, not the whole story. Smoothing in this
+   tool changed nothing (101 vs 102 px) because it loops at only ~5 fps with
+   `min_cutoff` 0.8; in the talker at 25 fps the same filter has something
+   to work with. Smooth the POSE before the compensator, not the cursor after.
+2. **A rigid tag still beats the face for head pointing**, 0.04–0.08 against
+   0.11–0.18 of screen for the affine, and 70 px (0.036 × 1920) against 100 px
+   of scatter. Nothing here says the face mesh can replace the glasses tag
+   for a head-pointing talker; it says the face mesh is good enough to
+   compensate gaze geometry, where the gain is first-order small.
+3. **The nose-tip pointer is steadier but maps worse** (81 px scatter, 605 px
+   offset). Nose position in the image mixes rotation with translation —
+   lean 20 mm and it moves as much as a 2° turn — which the tag has too, but
+   the tag's affine was calibrated on a tag that does not also translate
+   with the jaw. Not a replacement for the angles.
+4. **Offsets halved between the two pointing blocks** (324 → 144 px p50)
+   with no change in scatter. Practice, or a steadier ring to steer by, or
+   both; one subject cannot separate them. Either way the head reticle idea
+   has its first number: a person pointing with their head lands within
+   ~150 px median of a target after two minutes of practice.
+5. **The green zone stands at ±15°.** From the faire file (2732 throws):
+   valid rate 95% within 5° of max(|yaw|,|pitch|), 87–93% out to 20°, 73% at
+   25°, 58% beyond. (This uses a plain "has an error" validity; the stricter
+   `valid` flag in RESULTS § "head turn is a cliff" gives 71% → 5%.)
+
+**Tooling that now exists, each lesson paid for tonight:**
+
+- `bin/headsteady`: stages gated on a spoken "go" (file `/tmp/headsteady_go`
+  touched by the runner), every instruction shown on screen with a countdown
+  and held long enough to be spoken. `tools/run_headsteady.sh` speaks the
+  cues through `~/dev/claude/bench-say.sh` and listens through
+  `~/dev/claude/bench-listen.py` (vosk, small grammar).
+- The microphone hears the speakers, the recogniser finalises an echo 1–3 s
+  late, and a fixed grammar turns a spoken "hold" into "wait": the runners
+  count listener lines from 4 s after their own prompt, and no announcement
+  made while a runner is listening may contain go / ready / stop / wait.
+- `light-locker` locked the board's screen during a 16-minute idle and the
+  next run drew its dots behind the greeter. `xset s off -dpms` on `:0` for
+  the session; `loginctl unlock-session` does not work on this image.
+
 ## Not measured here — still open before any stereo code
 
 - Lens FOV, and iris pixel count at 500–650 mm **with the lamp** (section 6

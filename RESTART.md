@@ -85,8 +85,17 @@ Last updated: **2026-11-27** (snapshot; see the first block) — 2026-11-26: the
 > axis MIRRORED was worse than both (p95 1229) — one sign, fixed in
 > `spike/headcomp.py`, pinned by `test_handedness_viewer_right_is_camera_left`.
 > The median did not move: that is the bias the faire measured, not the head.
-> **NEXT levers, in order:** smooth the solvePnP pose (or take pose from the
-> second camera), per-person eye-centre fit, repeat with the 850 nm lamp.
+> **HEAD CHANNEL MEASURED ALONE (RESULTS.md §9, 18:30 PST):** solvePnP pose
+> jitter 0.74° yaw / 0.42° pitch per frame with the head still = ~70 px of the
+> ~100 px head-pointer scatter; the tag is still 2x better for head pointing;
+> the nose-tip pointer is steadier but maps worse. So the compensator injects
+> ~70 px rms of pose noise -- real, a quarter of the gaze p50. **NEXT levers, in
+> order:** smooth the POSE (yaw/pitch/t) before `HeadCompensator`, in the
+> talker at 25 fps; per-person eye-centre fit; a head reticle (±15° green
+> zone, built in `bin/headsteady`) on the eye calibration; pose from the
+> second camera; the 850 nm lamp (LEDs Mon 2026-12-01).
+> Bench voice loop: `tools/run_headsteady.sh` / `tools/run_sitting.sh` wait for
+> a spoken "go"; never speak go/ready/stop/wait while one is listening.
 > Everything below this block was written before the sittings.
 
 > **2026-11-27 SNAPSHOT — HEAD COMPENSATION BUILT, PREREQUISITES MEASURED (pre-sitting).**
