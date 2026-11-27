@@ -25,6 +25,19 @@ SAY=/home/arduino/dev/claude/bench-say.sh
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 DUR=${SITTING_SECONDS:-270}
 M='$HOME/unoq-gaze-spike/talker/menus/base_fruitjam.menu'; S='$HOME/unoq-gaze-spike/talker'
+HEARD=/tmp/bench-heard.log
+wait_for_word(){ # wait_for_word WORD TIMEOUT_S  -- a NEW line in the listener log containing WORD alone or first
+  local word=$1 limit=$2 start; start=$(wc -l < $HEARD 2>/dev/null || echo 0); local t0=$(date +%s)
+  while [ $(( $(date +%s) - t0 )) -lt "$limit" ]; do
+    if tail -n +$((start + 1)) $HEARD 2>/dev/null | grep -Eqw "^[0-9:]+ (.* )?$word( .*)?$" ; then
+      tail -n +$((start + 1)) $HEARD | grep -Ewv "no $word" | grep -Eqw "$word" && return 0; fi
+    sleep 1
+  done; return 1
+}
+if [ -f $HEARD ] && pgrep -f "bench-listen.p[y]" >/dev/null; then
+  $SAY "Sitting $LABEL. When you are seated in front of the cameras, say the word: go."
+  wait_for_word go 600 || { $SAY "I did not hear you. Skipping sitting $LABEL."; exit 2; }
+fi
 $SAY "Starting sitting $LABEL. Calibration dots first. Sit still, look at each dot until it moves."
 ssh $BOARD "cd $REMOTE; export DISPLAY=:0 PYTHONUNBUFFERED=1; rm -rf /tmp/sit_rec; nohup bin/talker --camera csi --quiet --menu $M --sounds $S --dwell 1.2 --points 9 --record /tmp/sit_rec --record-every 2 --record-cam $* > /tmp/sit_$LABEL.log 2>&1 &"
 # wait for the fit line (calibration done) or an abort, up to 4 minutes
