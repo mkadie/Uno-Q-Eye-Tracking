@@ -1,6 +1,6 @@
 # RESTART — read this first after a crash or power loss
 
-Last updated: **2026-11-26** — the board came back on a NEW network (DHCP, `192.168.4.128`, dev machine is now the VENTUNO Q at `~/dev/claude/Uno-Q-Eye-Tracking`); **BOTH CSI CAMERAS MEASURED STREAMING AT ONCE** (raw V4L2, not libcamera), budget fits at 30 fps — see RESULTS.md top. The C920 is NOT on the board. Previous (2026-10-07): a SECOND PROJECT (`braille-q`) now shares this board, and the board-level knowledge has moved to a shared skill. Previous session: the RED LAMP WAS BLINDING THE FACE DETECTOR and a grayscale fallback fixes it; the media carrier board and two NoIR cameras are IN HAND. Code public on GitHub. **BOARD IS POWERED ON AND CANNOT BE TURNED OFF IN SOFTWARE — `systemctl poweroff` REBOOTS it. The USB-C cable is the only off switch; see "Board state".**
+Last updated: **2026-11-27** (snapshot; see the first block) — 2026-11-26: the board came back on a NEW network (DHCP, `192.168.4.128`, dev machine is now the VENTUNO Q at `~/dev/claude/Uno-Q-Eye-Tracking`); **BOTH CSI CAMERAS MEASURED STREAMING AT ONCE** (raw V4L2, not libcamera), budget fits at 30 fps — see RESULTS.md top. The C920 is NOT on the board. Previous (2026-10-07): a SECOND PROJECT (`braille-q`) now shares this board, and the board-level knowledge has moved to a shared skill. Previous session: the RED LAMP WAS BLINDING THE FACE DETECTOR and a grayscale fallback fixes it; the media carrier board and two NoIR cameras are IN HAND. Code public on GitHub. **BOARD IS POWERED ON AND CANNOT BE TURNED OFF IN SOFTWARE — `systemctl poweroff` REBOOTS it. The USB-C cable is the only off switch; see "Board state".**
 
 > **THE LAMP THIS PROJECT RECOMMENDS WAS COSTING 24 POINTS OF FACE DETECTION,
 > and it had been doing so since 2026-09-23.** MEASURED 2026-10-04: the lamp
@@ -77,6 +77,36 @@ Last updated: **2026-11-26** — the board came back on a NEW network (DHCP, `19
 > mention until the article corrected it. Three claims still need
 > reconciling: 50-70 cm (measured band is 50-65), a 4x2 grid (the gaze build
 > is 3x2), and a 27 Sep date for head tracking (built 30 Sep).
+
+> **2026-11-27 SNAPSHOT — HEAD COMPENSATION BUILT, PREREQUISITES MEASURED, SITTING NOT YET RUN.**
+> After the talker reproduced the C920's spread on the CSI camera (60 selections,
+> p50 312 px off centre — RESULTS.md §7), the next idea is geometric head
+> compensation, done as GEOMETRY and not as regression features (the regression
+> route failed twice on 2026-10-04 for lack of head variance in a still
+> calibration). State:
+> - `spike/headcomp.py` + `tests/test_headcomp.py` (12 synthetic tests, suite 273
+>   green): inverts the calibration-time head pose to an eye-in-head direction,
+>   re-applies the live pose, re-intersects the screen. `bin/talker --headcomp`
+>   (iris-only mapper underneath), `--headcomp-strength 0..1`.
+> - **IMX219 cam 1 intrinsics DONE**: `camera_intrinsics_csi1.json`, RMS 0.32 px,
+>   fx 1361 / fy 1359 at 1640x1232, HFOV 62.1° (datasheet 62.2°).
+>   `tools/calibrate_camera.py capture csi --auto` keeps frames by itself.
+>   `--camera csi` sets GAZE_INTRINSICS to it (the C920 file was silently in use
+>   before — every distance printed on 2026-11-26 was a third too close).
+> - **`[screen_geometry]` MEASURED** (config.toml): cam 1 = viewer's RIGHT lens,
+>   +91, −144, +31 mm from the screen centre; cam 2 −105, −141, +31; baseline
+>   196 mm; ±10 mm. Depth by ruler. Carrier is now FIXED to the monitor.
+> - `tools/run_sitting.sh LABEL [flags]` runs one timed sitting with the protocol
+>   SPOKEN from the dev machine (`~/dev/claude/bench-say.sh`, Piper → HDMI) and
+>   pulls recordings into `captures/LABEL`. **The user is not at the screen:
+>   speak every bench request aloud.**
+> - **NEXT:** `tools/run_sitting.sh A_still` then `tools/run_sitting.sh B_headcomp
+>   --headcomp`, same protocol (still / turn L / turn R / lean in / lean back /
+>   still), compare offset-from-cell-centre. Open after that: eye-centre
+>   per-person fit, pose smoothing, the second camera for pose, the 850 nm lamp
+>   (LEDs arrive Mon 2026-12-01).
+> - Board: kiosk `bin/menu` left stopped (autostarts on reboot); no sound card
+>   on the board; 9 local commits since 2026-11-26 — pushed with this snapshot.
 
 > **2026-11-26: THE TWO-CAMERA QUESTION IS ANSWERED.** Both IMX219s stream
 > at 60 fps each for 6% CPU — but ONLY as raw 10-bit Bayer through two
