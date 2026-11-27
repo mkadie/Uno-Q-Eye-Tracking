@@ -6,7 +6,7 @@ set -u
 LABEL=${1:?label}; shift
 BOARD=arduino@192.168.4.128; SAY=/home/arduino/dev/claude/bench-say.sh
 HERE=$(cd "$(dirname "$0")/.." && pwd); HEARD=/tmp/bench-heard.log
-wait_for_word(){ local word=$1 limit=$2 start; sleep 1.5; start=$(wc -l < $HEARD 2>/dev/null || echo 0); local t0=$(date +%s)
+wait_for_word(){ local word=$1 limit=$2 start; sleep 4; start=$(wc -l < $HEARD 2>/dev/null || echo 0); local t0=$(date +%s)
   while [ $(( $(date +%s) - t0 )) -lt "$limit" ]; do
     tail -n +$((start + 1)) $HEARD 2>/dev/null | grep -Ewv "no $word" | grep -Eqw "$word" && return 0; sleep 1; done; return 1; }
 if [ -f $HEARD ] && pgrep -f "bench-listen.p[y]" >/dev/null; then
