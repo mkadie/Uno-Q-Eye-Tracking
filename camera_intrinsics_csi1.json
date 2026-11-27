@@ -1,0 +1,25 @@
+{
+  "image_width": 1640,
+  "image_height": 1232,
+  "fx": 1361.3678383299793,
+  "fy": 1359.347592781514,
+  "cx": 824.0750426033978,
+  "cy": 615.7492189654456,
+  "dist_coeffs": [
+    0.24559072353261788,
+    -0.6348057871056818,
+    0.002319719925579545,
+    0.00018566439721133204,
+    0.4395888229518283
+  ],
+  "rms_reproj_px": 0.32062685105657046,
+  "n_frames": 20,
+  "square_mm": 20.0,
+  "pattern": [
+    9,
+    6
+  ],
+  "hfov_deg": 62.124085074936026,
+  "camera": "csi1",
+  "note": "IMX219 on the media carrier, frames rotated 180 as CsiCamera delivers them"
+}

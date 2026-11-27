@@ -34,3 +34,6 @@ venv/
 
 # Live-test screen recordings: faces. Never commit; deidentify first (tools/deidentify.py).
 captures/
+
+# Chessboard shots for intrinsics: room photos, sometimes hands. The JSON is what matters.
+tools/calib_shots*/
