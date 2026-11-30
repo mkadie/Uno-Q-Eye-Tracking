@@ -1,6 +1,37 @@
 # RESTART — read this first after a crash or power loss
 
-Last updated: **2026-11-27** (snapshot; see the first block) — 2026-11-26: the board came back on a NEW network (DHCP, `192.168.4.128`, dev machine is now the VENTUNO Q at `~/dev/claude/Uno-Q-Eye-Tracking`); **BOTH CSI CAMERAS MEASURED STREAMING AT ONCE** (raw V4L2, not libcamera), budget fits at 30 fps — see RESULTS.md top. The C920 is NOT on the board. Previous (2026-10-07): a SECOND PROJECT (`braille-q`) now shares this board, and the board-level knowledge has moved to a shared skill. Previous session: the RED LAMP WAS BLINDING THE FACE DETECTOR and a grayscale fallback fixes it; the media carrier board and two NoIR cameras are IN HAND. Code public on GitHub. **BOARD IS POWERED ON AND CANNOT BE TURNED OFF IN SOFTWARE — `systemctl poweroff` REBOOTS it. The USB-C cable is the only off switch; see "Board state".**
+Last updated: **2026-11-30** (board system upgrade; see the first block). Previous 2026-11-27 (snapshot) — 2026-11-26: the board came back on a NEW network (DHCP, `192.168.4.128`, dev machine is now the VENTUNO Q at `~/dev/claude/Uno-Q-Eye-Tracking`); **BOTH CSI CAMERAS MEASURED STREAMING AT ONCE** (raw V4L2, not libcamera), budget fits at 30 fps — see RESULTS.md top. The C920 is NOT on the board. Previous (2026-10-07): a SECOND PROJECT (`braille-q`) now shares this board, and the board-level knowledge has moved to a shared skill. Previous session: the RED LAMP WAS BLINDING THE FACE DETECTOR and a grayscale fallback fixes it; the media carrier board and two NoIR cameras are IN HAND. Code public on GitHub. **BOARD IS POWERED ON AND CANNOT BE TURNED OFF IN SOFTWARE — `systemctl poweroff` REBOOTS it. The USB-C cable is the only off switch; see "Board state".**
+
+> **2026-11-30 — THE BOARD WAS UPGRADED IN FOUR TESTED STEPS and nothing in the
+> gaze stack moved.** Arduino stack 0.12.1 → **arduino-app-cli 0.14.1**, App Lab
+> 0.12.0, Router 0.11.0 (the board's `~/.claude/CLAUDE.md` → `/etc/arduino-app-cli/AGENTS.md`
+> is now byte-identical to the dev machine's; new `app ps` / `app details`
+> commands); then the Debian 13.8 point release in three groups — core (249
+> upgraded + 5 new, **`--no-install-recommends`**: with recommends it wanted 222
+> new packages and 1 GB, 32 of them NVIDIA), graphics (Mesa 26.1 backport, X.Org
+> 21.1.16, lightdm), firmware (`firmware-qcom-soc` 20260916 + NEW
+> `firmware-qcom-dsp`) + reboot. **Tested after every step** with
+> `python3 -m pytest tests` (274 passed / 1 skipped, every time) and the new
+> `tools/smoke_check.py --label X` (both CSI cams stream 1640×1232 at the same
+> rate and brightness; face mesh loads and detects in 21–27 ms; five lines in
+> `board_artifacts/smoke.jsonl`). Kiosk menu autostarted after the lightdm
+> restart and after the reboot. initramfs rebuilt and re-copied to the ESP,
+> systemd-boot updated to 257.13 (the "EFI Boot variable" warning is the
+> read-only efivars under U-Boot, harmless). Disk 2.5 GB free after `apt-get clean`.
+>
+> **Side effect worth knowing: the board now HAS A SOUND CARD.** The DSP
+> firmware brought up `Arduino-Imola-HPH-LOUT` (headphone/line-out) and a
+> PipeWire sink "Built-in Audio HDMI Digital Stereo Output" (monitor speakers).
+> Before this the board had none, which is why the talker's voice was silent
+> (`espeak-ng` is also not installed on the board). Untested: nothing has been
+> played through it yet. **Volume rule (user, 2026-11-30): every speaker at 50%
+> between 22:00 and 08:00 Los Angeles time**; the board's sink was set to 0.50,
+> the dev machine's `bench-say.sh` enforces it before every utterance.
+> Known-harmless new boot noise: `90-alsa-restore.rules GOTO has no matching
+> label` (alsa-ucm-conf backport) and `q6asm-dai ... DEBUG` lines.
+>
+> The dev machine (Ventuno Q) still has its own pending apt updates, including
+> the Claude desktop app; its sudo needs the user's password.
 
 > **THE LAMP THIS PROJECT RECOMMENDS WAS COSTING 24 POINTS OF FACE DETECTION,
 > and it had been doing so since 2026-09-23.** MEASURED 2026-10-04: the lamp

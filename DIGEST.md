@@ -6,7 +6,7 @@ project knowledge, a fresh chat, a collaborator). Everything here is
 RESULTS.md, RESTART.md, GLASSES.md, PLAN.md — stay in the repo; this is the
 subset that travels.
 
-Last updated **2026-11-26** (CSI section); body otherwise 2026-10-04.
+Last updated **2026-11-30** (board stack: arduino-app-cli 0.14.1, Debian 13.8, Mesa 26.1, new sound card — see RESTART.md top); CSI section 2026-11-26; body otherwise 2026-10-04.
 
 ## The project in five lines
 

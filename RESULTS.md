@@ -748,6 +748,39 @@ captured frame found it immediately -- DICT_4X4_50 **id 2**, 43.6 px side.
 `head_track.md` specifies id 0; the object in the room wins. Defaults now
 point at id 2 and the kiosk row passes it explicitly.
 
+## 10. 2026-11-30 — Board system upgrade, one group at a time, tested between groups
+
+The board was two Arduino releases and a Debian point release behind. The
+question was whether any of it moves the gaze stack. **It does not.** Same
+pytest line and same camera/landmark smoke before and after every group:
+
+| after | app-cli | pytest | cam1 fps / mean | cam2 fps / mean | landmark ms |
+|---|---|---|---|---|---|
+| baseline | 0.12.1 | 274 pass, 1 skip | 18.4 / 32.4 | 18.2 / 32.6 | 26.6 |
+| step 1 Arduino stack (3 pkgs + inotify-tools) | 0.14.1 | 274 / 1 | 18.8 / 35.2 | 18.9 / 35.7 | 25.4 |
+| step 2 Debian core (249 up, 5 new) | 0.14.1 | 274 / 1 | 18.2 / 32.4 | 18.7 / 33.1 | 21.4 |
+| step 3 Mesa 26.1 + X.Org 21.1.16 + lightdm, session restarted | 0.14.1 | 274 / 1 | 17.4 / 32.4 | 17.8 / 32.6 | 27.2 |
+| step 4 firmware-qcom-soc/-dsp + reboot | 0.14.1 | 274 / 1 | 17.8 / 32.4 | 18.2 / 32.6 | 23.1 |
+
+(`tools/smoke_check.py --label …`; fps here is the Python read-and-debayer
+loop at full 1640×1232, not the sensor rate — it is a before/after number only.
+The 35 mean on step 1 is room light, same for both cams.) Raw:
+`board_artifacts/smoke.jsonl`.
+
+What mattered in the recipe: `--no-install-recommends` (the recommends chain
+wanted 222 new packages and 1 GB, 32 of them NVIDIA, on a board with 3 GB
+free); `NEEDRESTART_MODE=l` so nothing restarted mid-step and the kiosk stayed
+up until I restarted lightdm myself; `--force-confold` for vendor-edited
+conffiles — and AGENTS.md still updated, because it was unmodified. Kernel
+unchanged (vendor 6.16.7); initramfs rebuilt 16 → 23 MB and re-copied to the
+ESP by kernel-install; systemd-boot 257.8 → 257.13 on the ESP.
+
+**One real change: the DSP firmware gave the board a sound card** — ALSA card
+`Arduino-Imola-HPH-LOUT` and a PipeWire HDMI sink. It never had one, which is
+why the talker's spoken feedback was silent on this board (and `espeak-ng` is
+not installed there either). Not yet exercised. Sink set to 0.50 under the
+new quiet-hours volume rule (50% 22:00–08:00 local).
+
 ## 960x540 is not the fix for the frame rate
 
 The spec suggests dropping resolution if fps < 25. Measured both:
