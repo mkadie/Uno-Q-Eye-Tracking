@@ -15,6 +15,8 @@ Last updated: **2026-12-12** (head pose: canonical 33-point basis is now the def
 > estimator scatter) and sitting B (`tools/run_sitting.sh B_headcomp_v3
 > --headcomp`) with the new pose. The dev machine's `~/venvs/vision` now runs
 > the LiteRT backend + OpenCV, so recorded frames can be analysed here.
+> **Report `face_position_report.md` (2026-12-12)** reviews every measurement
+> for how much a better face position would help: webcam vs dual IR cameras.
 
 > **2026-11-30 — THE BOARD WAS UPGRADED IN FOUR TESTED STEPS and nothing in the
 > gaze stack moved.** Arduino stack 0.12.1 → **arduino-app-cli 0.14.1**, App Lab
