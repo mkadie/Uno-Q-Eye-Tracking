@@ -144,7 +144,11 @@ camera_pitch_deg = 0.0     # carrier mounted flat on the bezel (assumed)
 camera2_x_mm     = -105.0
 camera2_y_mm     = -141.0
 camera2_z_mm     = 31.0
-eye_model_mm     = [0.0, 32.7, -36.0]
+# eye_model_mm: the cyclopean eye centre in the HEAD-POSE MODEL's own frame.
+# Leave it unset and it follows features.HEAD_POSE_MODEL (features.EYE_MODEL_MM:
+# canonical33 -> [0, 26.2, 22.7]; hand6 -> [0, 32.7, -36.0]). Setting it here
+# pins one frame, which is wrong the moment --headpose changes. (2026-12-12)
+# eye_model_mm   = [0.0, 26.2, 22.7]
 
 [filter]
 # One Euro. Tune in this order: beta=0, lower min_cutoff until fixation

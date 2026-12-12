@@ -781,6 +781,90 @@ why the talker's spoken feedback was silent on this board (and `espeak-ng` is
 not installed there either). Not yet exercised. Sink set to 0.50 under the
 new quiet-hours volume rule (50% 22:00–08:00 local).
 
+## 11. 2026-12-12 — A steadier head pose was in the model bundle all along: MediaPipe's 33-point rigid basis halves yaw jitter
+
+**The question:** is there a better way to read head pose from the face mesh
+than the nose-tip-centred 6-point solvePnP (nose, chin, eye outer corners,
+mouth corners) — and does the vision stack already have one? **It does.**
+`models/bundle/geometry_pipeline_metadata_landmarks.binarypb` is the file the
+MediaPipe FaceLandmarker uses to make its "facial transformation matrix"; it
+holds the **canonical 3D face model** (468 vertices, metric) and a
+**Procrustes landmark basis** of 33 landmarks with weights — forehead,
+temples, cheekbones, eye corners, nose bridge, jaw hinge. **No nose tip, no
+chin, no mouth corners**, i.e. none of the points that move when a person
+talks or holds a dwell. The ear-side points (127/356) are in it with the
+lowest weight (0.005); the heaviest are 129/358 beside the nose (0.121).
+`spike/face_geometry.py` reads it with a 60-line protobuf wire decoder, so
+the board never imports mediapipe (SIGILL).
+
+**Method (`tools/headpose_ab.py`), simulated input on real frames.** The
+2 s recording cadence cannot separate estimator noise from the head moving,
+so each recorded CSI frame (1640×1232) is re-run 6 times with Gaussian
+sensor noise (σ 4 grey levels) and a random sub-pixel shift (±1 px), the
+landmark model is run again each time, and the spread of each estimator's
+angles across the 6 runs is its sensitivity to the image noise the camera
+has. All estimators read the SAME 478 landmarks, so none costs extra
+inference. Two sittings, 69 + 70 frames spanning still, ±20° turns, lean in,
+lean back. Raw per-frame logs: `board_artifacts/headpose_ab/*.jsonl`.
+
+| estimator | yaw sd med / p90 (A) | (B) | pitch sd med (A / B) | step yaw med (A / B) | ms |
+|---|---|---|---|---|---|
+| **pnp6** (current: nose, chin, eyes, mouth) | **0.51 / 1.37** | **0.40 / 0.69** | 0.37 / 0.37 | 1.25 / 1.41 | 0.8 |
+| **pnp33w** MediaPipe basis, weighted | **0.21 / 0.47** | **0.19 / 0.35** | 0.35 / 0.31 | 0.81 / 0.54 | 0.9 |
+| pnp33 same, unweighted | 0.21 / 0.44 | 0.17 / 0.39 | 0.32 / 0.31 | 0.80 / 0.63 | 0.5 |
+| ears_nose (127/356/234/454/93/323 + nose ridge) | 0.26 / 0.53 | 0.22 / 0.40 | 0.32 / 0.30 | 1.03 / 0.71 | 0.3 |
+| pnp468 every vertex | 0.21 / 0.42 | 0.17 / 0.36 | 0.40 / 0.36 | 0.86 / 0.59 | 1.7 |
+| kabsch33w 3D-3D on mesh z, no camera model | 0.23 / 0.36 | 0.21 / 0.42 | 0.32 / 0.32 | 0.73 / 0.72 | 0.4 |
+
+(degrees; "step" is the consecutive-frame difference 4 s apart, real motion
+included equally for all.)
+
+**Findings.**
+
+1. **Yaw jitter halves** (0.51 → 0.21, 0.40 → 0.17 median) and the p90 tail
+   drops 3× (1.37 → 0.44) by changing which landmarks solvePnP sees. Pitch
+   gains ~15%, roll ~20%. Reproduced on both sittings. Weighting the basis
+   as MediaPipe does changes nothing measurable; the unweighted 33 are the
+   cheapest at 0.5 ms.
+2. **The 6-point set was also WRONG, not just noisy.** Its yaw is ~2× the
+   canonical estimate (slope 0.44–0.49 of the others against it, corr
+   0.95) with a +8–10° bias at rest: a person facing the camera read as
+   10° while every canonical fit read 0–1°. The hand model's shallow depth
+   (eye corners 26 mm behind the nose tip; the canonical face says 43)
+   amplifies yaw. **The geometric head compensation had been consuming that
+   doubled yaw as truth** — which is consistent with it fixing the tail but
+   not the median (§8). Re-run sitting B with the new pose before judging
+   headcomp again.
+3. **Ears + nose (the suggestion) is a real improvement over the current
+   set — but not the best.** It beats pnp6 by ~2× in yaw and loses to the
+   33-point basis by ~25%, and it threw one 25° yaw outlier in 139 frames
+   where the basis threw none. The mesh's "ear" points sit on the face oval
+   edge, which is exactly why MediaPipe gives them the lowest weights.
+4. **Distances change.** The canonical face is 155 mm wide; the hand model
+   assumed 87 mm between eye corners where the canonical has 89 and a
+   different depth, so `t_z` reads ~17% larger (705 → 828 mm at rest in
+   A). Neither is calipered; the baseline measurement is still owed, and the
+   `[screen_geometry]` eye model should be re-checked against it.
+5. **kabsch33w (no intrinsics) is competitive in jitter** but carries a +7°
+   yaw bias from the z-scale heuristic (landmark z is in crop units; the
+   backend now exposes `last_crop_side_px`). Not adopted; worth revisiting
+   for the second camera, which has no intrinsics file.
+
+**Shipped:** `features.HEAD_POSE_MODEL = "canonical33"` is the default;
+`features.head_pose(..., model="hand6")` keeps the old set;
+`bin/talker --headpose hand6` / `bin/headsteady --headpose hand6` revert at
+the command line. Falls back to hand6 with one warning if `models/bundle` is
+missing. **The head compensator's eye-centre offset moved with it:** it was
+`[0, 32.7, -36]` in the hand model's nose-tip frame; in the canonical frame
+the cyclopean eye centre is `[0, 26.2, 22.7]` (eye corners average
+`(0, 26.2, 34.7)`, eyeball centre ~12 mm behind). `features.EYE_MODEL_MM`
+holds both and `HeadCompensator` picks the one for the active pose model;
+`config.toml` no longer pins a value (mixing frames puts the eye ~90 mm off). `tests/test_features.py` pins hand6 because its synthetic landmarks
+only define those six points; `tests/test_face_geometry.py` pins the bundle
+decode. **Not yet measured live:** the head-pointer sitting (§9) and sitting
+B with the new pose — the prediction is ~half the 70 px of pointer scatter
+that was estimator jitter, and a smaller headcomp correction.
+
 ## 960x540 is not the fix for the frame rate
 
 The spec suggests dropping resolution if fps < 25. Measured both:

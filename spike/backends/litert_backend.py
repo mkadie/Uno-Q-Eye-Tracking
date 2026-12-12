@@ -440,6 +440,10 @@ class LiteRTBackend(Backend):
         out[:, 0] = back[:, 0] / w
         out[:, 1] = back[:, 1] / h
         out[:, 2] = pts[:, 2] / self.lm_size
+        # z is in units of the landmark CROP (a square of `side` rgb pixels),
+        # not of the frame, so a 3D use of it needs this to put z in the same
+        # pixel units as x*w and y*h. Read by tools/headpose_ab.py.
+        self.last_crop_side_px = float(side)
 
         return FaceResult(landmarks=out, ok=True, score=score, timings={
             "detect_ms": det_ms,

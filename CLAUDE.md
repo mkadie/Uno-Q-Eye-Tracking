@@ -41,7 +41,14 @@ p50 312 px off centre — the C920's spread, on a different sensor).
 to cut the head's contribution: same protocol with the head moving, p95
 1104 → 790 px, worst 1771 → 967, selections 37 → 62; the median does not
 move.** Do not put head pose back into the regression (2026-10-04, twice):
-compensate geometrically. The camera faces the viewer, so camera +x is the
+compensate geometrically. **Head pose comes from MediaPipe's 33-point rigid basis on its
+canonical face model (`features.HEAD_POSE_MODEL = "canonical33"`,
+`spike/face_geometry.py` reads it out of the model bundle), not from the
+6-point nose/chin/eyes/mouth set: MEASURED 2026-12-12, half the yaw jitter,
+a third of its p90, and the old set read yaw ~2× too large with a +8–10°
+bias at rest (RESULTS.md §11). Do not add the nose tip, chin or mouth
+corners back into the pose fit — they move when the person talks or
+dwells, and MediaPipe left them out for that reason. The camera faces the viewer, so camera +x is the
 viewer's LEFT — `test_handedness_viewer_right_is_camera_left` guards it;
 getting it wrong made things worse than no compensation.
 

@@ -50,6 +50,8 @@ R_rel = Rz(roll) @ Ry(yaw) @ Rx(pitch), N = diag(1, -1, -1).
 import math
 import numpy as np
 
+from spike import features
+
 # N: 180 deg about x. The canonical face model faces away from the camera, so
 # a head looking at the lens has R_raw ~ N, and features.head_pose() reports
 # Euler angles of N @ R_raw so that they sit near zero. N is its own inverse.
@@ -158,8 +160,12 @@ class ScreenGeometry(object):
 class HeadCompensator(object):
     """Wraps a fitted mapper; predict(feat) returns a head-compensated pixel."""
 
-    def __init__(self, geometry, eye_model_mm=(0.0, 32.7, -36.0), strength=1.0):
+    def __init__(self, geometry, eye_model_mm=None, strength=1.0):
         self.geo = geometry
+        if eye_model_mm is None:
+            # Must be in the frame of the pose model that produces the feature
+            # columns -- see features.EYE_MODEL_MM.
+            eye_model_mm = features.EYE_MODEL_MM[features.HEAD_POSE_MODEL]
         self.eye_model = np.asarray(eye_model_mm, dtype=np.float64)
         self.strength = float(strength)
         self.mapper = None
@@ -171,7 +177,7 @@ class HeadCompensator(object):
     def from_config(cls, cfg, strength=1.0):
         g = cfg.get("screen_geometry", {})
         return cls(ScreenGeometry.from_config(cfg),
-                   g.get("eye_model_mm", (0.0, 32.7, -36.0)), strength)
+                   g.get("eye_model_mm"), strength)
 
     @property
     def fitted(self):

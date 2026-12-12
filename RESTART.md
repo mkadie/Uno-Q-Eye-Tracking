@@ -1,6 +1,20 @@
 # RESTART — read this first after a crash or power loss
 
-Last updated: **2026-11-30** (board system upgrade; see the first block). Previous 2026-11-27 (snapshot) — 2026-11-26: the board came back on a NEW network (DHCP, `192.168.4.128`, dev machine is now the VENTUNO Q at `~/dev/claude/Uno-Q-Eye-Tracking`); **BOTH CSI CAMERAS MEASURED STREAMING AT ONCE** (raw V4L2, not libcamera), budget fits at 30 fps — see RESULTS.md top. The C920 is NOT on the board. Previous (2026-10-07): a SECOND PROJECT (`braille-q`) now shares this board, and the board-level knowledge has moved to a shared skill. Previous session: the RED LAMP WAS BLINDING THE FACE DETECTOR and a grayscale fallback fixes it; the media carrier board and two NoIR cameras are IN HAND. Code public on GitHub. **BOARD IS POWERED ON AND CANNOT BE TURNED OFF IN SOFTWARE — `systemctl poweroff` REBOOTS it. The USB-C cable is the only off switch; see "Board state".**
+Last updated: **2026-12-12** (head pose: canonical 33-point basis is now the default; see the first block). 2026-11-30 board system upgrade. Previous 2026-11-27 (snapshot) — 2026-11-26: the board came back on a NEW network (DHCP, `192.168.4.128`, dev machine is now the VENTUNO Q at `~/dev/claude/Uno-Q-Eye-Tracking`); **BOTH CSI CAMERAS MEASURED STREAMING AT ONCE** (raw V4L2, not libcamera), budget fits at 30 fps — see RESULTS.md top. The C920 is NOT on the board. Previous (2026-10-07): a SECOND PROJECT (`braille-q`) now shares this board, and the board-level knowledge has moved to a shared skill. Previous session: the RED LAMP WAS BLINDING THE FACE DETECTOR and a grayscale fallback fixes it; the media carrier board and two NoIR cameras are IN HAND. Code public on GitHub. **BOARD IS POWERED ON AND CANNOT BE TURNED OFF IN SOFTWARE — `systemctl poweroff` REBOOTS it. The USB-C cable is the only off switch; see "Board state".**
+
+> **2026-12-12 — HEAD POSE NOW COMES FROM MEDIAPIPE'S OWN 33-POINT RIGID BASIS
+> (`features.HEAD_POSE_MODEL = "canonical33"`), NOT THE 6-POINT HAND MODEL.**
+> The model bundle ships the canonical 3D face + Procrustes basis
+> (`spike/face_geometry.py` decodes it); fitting those 33 points with solvePnP
+> **halves yaw jitter (0.51/0.40 → 0.21/0.17 deg) and cuts its p90 3×**, on
+> simulated-input tests over two recorded sittings (`tools/headpose_ab.py`,
+> RESULTS.md §11). The old set also read yaw **~2× too large with a +8–10°
+> bias at rest**, and headcomp was consuming that. `--headpose hand6` reverts.
+> `t_z` now reads ~17% larger (different face proportions; neither calipered).
+> **Next at the bench:** re-run `bin/headsteady` (expect ~half the 70 px
+> estimator scatter) and sitting B (`tools/run_sitting.sh B_headcomp_v3
+> --headcomp`) with the new pose. The dev machine's `~/venvs/vision` now runs
+> the LiteRT backend + OpenCV, so recorded frames can be analysed here.
 
 > **2026-11-30 — THE BOARD WAS UPGRADED IN FOUR TESTED STEPS and nothing in the
 > gaze stack moved.** Arduino stack 0.12.1 → **arduino-app-cli 0.14.1**, App Lab

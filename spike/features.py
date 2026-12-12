@@ -43,6 +43,50 @@ FEATURE_DIM = len(FEATURE_NAMES)
 # it is 1.41x better than f = frame_w.
 DEFAULT_HFOV_DEG = 70.42
 
+# HEAD-POSE MODEL. MEASURED 2026-12-12 (tools/headpose_ab.py, two sittings,
+# simulated sensor noise + sub-pixel shift on recorded CSI frames): fitting
+# MediaPipe's own 33-point Procrustes basis to its canonical face model
+# (spike/face_geometry.py, read from the model bundle) halves yaw jitter
+# against the hand-made 6-point set below -- 0.51/0.40 deg -> 0.21/0.17 deg
+# median, 1.37/0.69 -> 0.44/0.39 deg p90 -- because the basis has NO nose tip,
+# chin or mouth corner, which move when the person talks or dwell-selects.
+# The 6-point set also read yaw ~2x too large (slope 0.44-0.49 against it)
+# with a +8-10 deg bias at rest, which the geometric head compensation was
+# consuming as truth. "canonical33" is the default; "hand6" is kept for
+# comparison and for callers whose landmarks only define those six points.
+HEAD_POSE_MODEL = "canonical33"
+
+# Cyclopean eye centre in each pose model's OWN frame (mm), for the geometric
+# head compensation: the pose's translation locates the model origin, and the
+# eye sits here relative to it. hand6: origin at the nose tip, eyes 32.7 up
+# and 36 back. canonical33: the canonical face's origin is inside the head;
+# its four eye corners average (0, 26.2, 34.7) and the eyeball centre sits
+# ~12 mm behind the corner plane. Mixing the frames puts the eye ~90 mm off.
+EYE_MODEL_MM = {"hand6": (0.0, 32.7, -36.0), "canonical33": (0.0, 26.2, 22.7)}
+_CANON_BASIS = None
+_CANON_WARNED = False
+
+
+def _canonical_basis():
+    """(ids, (N,3) mm) of MediaPipe's rigid basis, or None if the bundle is
+    not fetched (then head_pose falls back to the 6-point set, once loudly)."""
+    global _CANON_BASIS, _CANON_WARNED
+    if _CANON_BASIS is None:
+        try:
+            from spike import face_geometry
+            g = face_geometry.load()
+            _CANON_BASIS = (tuple(int(i) for i in g.basis_ids),
+                            g.canonical[g.basis_ids].astype(np.float64))
+        except Exception as e:  # noqa: BLE001 - missing bundle, unreadable file
+            if not _CANON_WARNED:
+                import warnings
+                warnings.warn("head_pose: canonical face model unavailable (%s); "
+                              "using the 6-point hand model" % e)
+                _CANON_WARNED = True
+            _CANON_BASIS = False
+    return _CANON_BASIS or None
+
+
 _PNP_IDX = (NOSE, CHIN, L_OUT, R_OUT, M_L, M_R)
 _MODEL_3D = np.array([
     (0.0,    0.0,    0.0),      # nose tip
@@ -86,15 +130,24 @@ _NOMINAL_T = np.array([[1.0, 0.0, 0.0],
                        [0.0, 0.0, -1.0]], dtype=np.float64).T
 
 
-def head_pose(lm, frame_w, frame_h, focal_px=None, intr=None):
+def head_pose(lm, frame_w, frame_h, focal_px=None, intr=None, model=None):
     """solvePnP head pose. Returns (yaw, pitch, roll in rad, tvec in mm).
 
     `intr` is a spike.intrinsics.Intrinsics. When neither it nor `focal_px` is
     given, the calibrated file is loaded if present and the assumed FOV used
-    (with a warning) if not.
+    (with a warning) if not. `model` is "canonical33" (default, see
+    HEAD_POSE_MODEL) or "hand6".
     """
     import cv2
-    pts2d = np.array([lm[i][:2] for i in _PNP_IDX], dtype=np.float64)
+    model = model or HEAD_POSE_MODEL
+    basis = _canonical_basis() if model == "canonical33" else None
+    if basis is not None:
+        idx, obj = basis
+    elif model in ("canonical33", "hand6"):
+        idx, obj = _PNP_IDX, _MODEL_3D
+    else:
+        raise ValueError("head_pose model must be canonical33 or hand6, got %r" % (model,))
+    pts2d = np.array([lm[i][:2] for i in idx], dtype=np.float64)
     pts2d[:, 0] *= frame_w
     pts2d[:, 1] *= frame_h
     # Focal length in pixels. f = frame_w is a common rule of thumb and it
@@ -119,7 +172,7 @@ def head_pose(lm, frame_w, frame_h, focal_px=None, intr=None):
     # Real distortion coefficients, not zeros. At 78 deg diagonal the corner
     # distortion is not small, and the eye landmarks are not near the centre.
     ok, rvec, tvec = cv2.solvePnP(
-        _MODEL_3D, pts2d, K, dist,
+        obj, pts2d, K, dist,
         flags=cv2.SOLVEPNP_ITERATIVE)
     if not ok:
         return 0.0, 0.0, 0.0, np.zeros(3)

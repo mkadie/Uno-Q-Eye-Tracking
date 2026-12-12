@@ -12,6 +12,13 @@ from spike import features as F
 W, H = 640, 480
 
 
+@pytest.fixture(autouse=True)
+def _hand6_model(monkeypatch):
+    """synth_landmarks() places only the six hand-model points; the canonical
+    33-point basis (the default) would read zeros for the rest."""
+    monkeypatch.setattr(F, "HEAD_POSE_MODEL", "hand6")
+
+
 def synth_landmarks(iris_dx=0.0, iris_dy=0.0, eye_open=1.0, yaw=0.0):
     """Minimal synthetic 478-landmark set with controllable iris offset.
 

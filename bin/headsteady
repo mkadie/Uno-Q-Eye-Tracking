@@ -52,7 +52,12 @@ ap.add_argument("--beta", type=float, default=0.02)
 ap.add_argument("--fast", action="store_true", help="short phases, for a smoke test")
 ap.add_argument("--windowed", action="store_true")
 ap.add_argument("--seed", type=int, default=None)
+ap.add_argument("--headpose", choices=("canonical33", "hand6"), default="canonical33",
+                help="head-pose landmark model: MediaPipe's 33-point rigid basis on its "
+                     "canonical face (default, measured 2x steadier in yaw) or the old "
+                     "6-point hand model (nose/chin/eyes/mouth)")
 a = ap.parse_args()
+features.HEAD_POSE_MODEL = a.headpose
 if a.fast:
     a.noise, a.fixations, a.hold = 3.0, 3, 1.0
 

@@ -580,7 +580,12 @@ def main():
                     help="uvc = the C920 in config.toml; csi = IMX219 cam 1 on the "
                          "media carrier (spike/csi_camera.py), raw V4L2, 1640x1232")
     ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--headpose", choices=("canonical33", "hand6"), default="canonical33",
+                    help="head-pose landmark model: MediaPipe's 33-point rigid basis on its "
+                         "canonical face (default, measured 2x steadier in yaw) or the old "
+                         "6-point hand model (nose/chin/eyes/mouth)")
     args = ap.parse_args()
+    features.HEAD_POSE_MODEL = args.headpose
     # Derived here, at the top, because half a dozen branches below read it
     # -- including a signal handler registered before the camera is opened.
     head = (args.mode == "head")
