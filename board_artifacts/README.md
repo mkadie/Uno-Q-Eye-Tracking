@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # board_artifacts
 
 Pulled off the board (eMMC is not imaged; treat board-only files as at risk).

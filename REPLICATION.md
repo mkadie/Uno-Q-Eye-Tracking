@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # Replication log
 
 Every manual step, dead end, and wasted hour, recorded while it still stings.

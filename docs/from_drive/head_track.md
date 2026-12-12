@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # head_track.md — add head tracking to the existing Uno Q eye tracker
 
 Instructions for Claude Code, run from the root of the existing eye-tracking repo on the Arduino Uno Q

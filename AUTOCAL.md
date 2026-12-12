@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # Auto-calibration — design notes
 
 Written 2026-08-16, after Gate 1c produced 5.1 deg and a pile of negative

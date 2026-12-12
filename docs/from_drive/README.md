@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # Pulled from Google Drive
 
 These came from `claude/sip-n-puff/` on Drive and existed **nowhere else**.

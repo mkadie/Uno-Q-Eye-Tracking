@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # Glasses-rim head pose
 
 Closed-form 6-DOF head pose from round lensless party glasses. The circular

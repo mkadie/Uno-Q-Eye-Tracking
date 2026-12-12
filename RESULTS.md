@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # 2026-11-26 — BOTH CSI CAMERAS STREAM AT ONCE, and the budget fits — but not through libcamera
 
 Measured on the gaze board (`uno-q`, UNO Q 4 GB, Debian 13, kernel 6.16.7,

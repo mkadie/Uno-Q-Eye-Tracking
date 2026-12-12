@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # UNO Q gaze spike — portable digest
 
 Self-contained context for a conversation that cannot see this repo (claude.ai

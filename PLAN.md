@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # Front-loaded build plan
 
 **Written:** Fri 7 Aug 2026, equipment arriving · **Deadline:** Wed 30 Sep 2026

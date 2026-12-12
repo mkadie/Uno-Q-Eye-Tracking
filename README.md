@@ -1,3 +1,5 @@
+> **Unreviewed ADHD slop / Brain Dump post AI assistant pass**
+
 # UNO Q gaze spike
 
 A measurement harness for adding eye tracking to a sip-n-puff assistive device,
