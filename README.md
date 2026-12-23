@@ -1,5 +1,10 @@
 # UNO Q gaze spike
 
+## Licensing
+
+Everything made for this repository is open source under [MIT](LICENSE). It is software: there are no board or case
+design files here. [NOTICE.md](NOTICE.md) lists the third-party parts.
+
 A measurement harness for adding eye tracking to a sip-n-puff assistive device,
 targeting the Arduino UNO Q.
 
