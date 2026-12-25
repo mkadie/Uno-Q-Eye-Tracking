@@ -112,7 +112,11 @@ the visitor stayed within 18 mm, 8.93° if they moved, and half of them moved.
 0.22 of the error scatter), so averaging over a dwell will not rescue it.
 The gain has to come from calibration, not filtering.
 
-Full numbers, methods and the things that turned out to be wrong are in
+**The study with visitors has moved** to
+[Assistive_Device_Studies](https://github.com/mkadie/Assistive_Device_Studies/blob/main/studies/eye-tracking/README.md): full results, what they do not show, and
+what comes next.
+
+Engineering numbers, methods and the things that turned out to be wrong are in
 [`RESULTS.md`](RESULTS.md); the portable summary is [`DIGEST.md`](DIGEST.md).
 
 ## What it answers

@@ -66,6 +66,7 @@ against a real face.**
 ## Where it stands
 
 **THE FAIRE HAPPENED: Fri 25 + Sat 26 Sep 2026, 125 visitors, 2413 throws.**
+(The study itself now lives in [Assistive_Device_Studies](https://github.com/mkadie/Assistive_Device_Studies/blob/main/studies/eye-tracking/README.md).)
 The first data from people who are not the developer, and the single most
 important thing in this document. All times PT; **the board logs UTC**, and
 mixing the two invents a day that does not exist.
