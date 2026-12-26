@@ -14,6 +14,12 @@ tight, and to produce the numbers that decide the design. Guessing at fps and
 accuracy and then discovering the truth in week five is how projects miss
 deadlines.
 
+## Next: a proper hardware test
+
+The proposed next step is an adjustable three-bar near-IR and red emitter rig,
+with camera mounts, to test glint tracking against Tobii and Beam on equal
+terms. It is a proposal, not built: [IR_BAR.md](IR_BAR.md).
+
 ## What it looks like
 
 ![Face mesh and ArUco tag in the same frame](docs/subject_with_tag_and_mesh.png)

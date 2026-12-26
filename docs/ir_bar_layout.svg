@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" font-family="sans-serif" font-size="15" role="img" aria-label="Front view of the emitter bar: a top bar with seven emitter positions and camera mounts, two side bars with five positions each hanging down beside the monitor, sliding arms and a VESA plate behind">
+<rect width="900" height="600" fill="#fff"/>
+<rect x="385" y="230" width="130" height="130" rx="6" fill="none" stroke="#777" stroke-width="2" stroke-dasharray="6 5"/>
+<path d="M450 230V95" stroke="#777" stroke-width="2" stroke-dasharray="6 5"/>
+<rect x="200" y="140" width="500" height="290" rx="4" fill="#eef2f6" fill-opacity=".75" stroke="#334" stroke-width="2"/>
+<text x="450" y="395" text-anchor="middle" fill="#334">monitor</text>
+<text x="450" y="300" text-anchor="middle" fill="#555">VESA plate</text><text x="450" y="320" text-anchor="middle" fill="#555">(behind)</text>
+<g fill="#1f6f4a"><rect x="150" y="75" width="600" height="46" rx="5"/><rect x="150" y="135" width="34" height="330" rx="5"/><rect x="716" y="135" width="34" height="330" rx="5"/></g>
+<g id="e"><g fill="#d33"><circle cx="175" cy="98" r="6"/><circle cx="262" cy="98" r="6"/><circle cx="348" cy="98" r="6"/><circle cx="443" cy="112" r="5"/><circle cx="538" cy="98" r="6"/><circle cx="624" cy="98" r="6"/><circle cx="711" cy="98" r="6"/>
+<circle cx="167" cy="160" r="6"/><circle cx="167" cy="230" r="6"/><circle cx="167" cy="300" r="6"/><circle cx="167" cy="370" r="6"/><circle cx="167" cy="435" r="6"/><circle cx="733" cy="160" r="6"/><circle cx="733" cy="230" r="6"/><circle cx="733" cy="300" r="6"/><circle cx="733" cy="370" r="6"/><circle cx="733" cy="435" r="6"/></g>
+<g fill="#fff" stroke="#111" stroke-width="2"><circle cx="190" cy="98" r="5"/><circle cx="277" cy="98" r="5"/><circle cx="363" cy="98" r="5"/><circle cx="457" cy="112" r="4"/><circle cx="553" cy="98" r="5"/><circle cx="639" cy="98" r="5"/><circle cx="726" cy="98" r="5"/>
+<circle cx="167" cy="175" r="5"/><circle cx="167" cy="245" r="5"/><circle cx="167" cy="315" r="5"/><circle cx="167" cy="385" r="5"/><circle cx="167" cy="450" r="5"/><circle cx="733" cy="175" r="5"/><circle cx="733" cy="245" r="5"/><circle cx="733" cy="315" r="5"/><circle cx="733" cy="385" r="5"/><circle cx="733" cy="450" r="5"/></g></g>
+<g fill="#223" stroke="#fff"><rect x="295" y="82" width="32" height="32" rx="4"/><rect x="574" y="82" width="32" height="32" rx="4"/></g>
+<g fill="none" stroke="#fff" stroke-dasharray="3 3"><rect x="212" y="82" width="32" height="32" rx="4"/><rect x="657" y="82" width="32" height="32" rx="4"/><rect x="384" y="82" width="32" height="32" rx="4"/><rect x="484" y="82" width="32" height="32" rx="4"/></g>
+<g stroke="#06c" stroke-width="2" fill="#06c"><path d="M100 98H140M760 98H800"/><path d="M96 98l10-5v10zM804 98l-10-5v10z"/><path d="M167 475V505M733 475V505"/><path d="M167 511l-5-10h10zM733 511l-5-10h10z"/></g>
+<text x="450" y="45" text-anchor="middle">top bar: 7 emitter positions, several camera mounts</text>
+<text x="60" y="290" text-anchor="middle">side bar:</text><text x="60" y="310" text-anchor="middle">5 positions</text><text x="840" y="290" text-anchor="middle">side bar:</text><text x="840" y="310" text-anchor="middle">5 positions</text>
+<text x="450" y="500" text-anchor="middle" fill="#06c">arms slide out and down to fit the monitor</text>
+<g transform="translate(150 555)"><circle cx="6" cy="-5" r="6" fill="#d33"/><text x="20">red LED</text><circle cx="126" cy="-5" r="5" fill="#fff" stroke="#111" stroke-width="2"/><text x="140">850 nm LED</text><rect x="260" y="-18" width="22" height="22" rx="3" fill="#223"/><text x="290">camera</text><rect x="380" y="-18" width="22" height="22" rx="3" fill="#1f6f4a" stroke="#1f6f4a"/><rect x="383" y="-15" width="16" height="16" fill="none" stroke="#fff" stroke-dasharray="3 3"/><text x="410">spare camera mount</text></g>
+</svg>
