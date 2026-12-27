@@ -1,3 +1,23 @@
+# 2026-12-26 — Compared with Tobii 5 and Eyeware Beam; glint tracking SIMULATED, not measured
+
+Full write-up and the emitter-bar proposal: [`IR_BAR.md`](IR_BAR.md). Code:
+`sim/glint/`.
+
+- **Today this trails both products.** Faire median 5.73 deg (123 visitors with
+  a valid throw, recomputed from raw throws), best visitor 1.94, against
+  0.65-0.74 published for Tobii 5 and 1.5 ideal claimed for Beam.
+- **Simulated** pupil + glint on this rig, 2 cameras and 3 LEDs: 0.75 deg median,
+  0.42 optimistic to 1.94 pessimistic. One camera: 0.86.
+- **LED placement is a small effect** (0.81 to 0.97 deg over 15 layouts). Steady
+  room light and pupil sharpness are larger.
+- **The talker's "p50 ~300 px" (sections 7 and 8) is mostly the metric.** It is
+  the distance from the cell centre. Someone looking at random points in a
+  640 x 540 cell scores 235 px p50 / 356 p95 with a PERFECT tracker. The A/B
+  comparisons still stand, and so does the 790 px tail. Log distance to a shown
+  target to measure accuracy.
+
+---
+
 # 2026-11-26 — BOTH CSI CAMERAS STREAM AT ONCE, and the budget fits — but not through libcamera
 
 Measured on the gaze board (`uno-q`, UNO Q 4 GB, Debian 13, kernel 6.16.7,

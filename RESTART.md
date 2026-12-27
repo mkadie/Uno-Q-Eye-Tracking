@@ -1,5 +1,9 @@
 # RESTART — read this first after a crash or power loss
 
+> **2026-12-26, no board work.** Glint tracking simulated (`sim/glint/`) and an
+> emitter bar proposed (`IR_BAR.md`). NEXT: step 0 there, three loose 850 nm
+> LEDs and 10 s of a still eye, before any board is ordered.
+
 Last updated: **2026-12-12** (head pose: canonical 33-point basis is now the default; see the first block). 2026-11-30 board system upgrade. Previous 2026-11-27 (snapshot) — 2026-11-26: the board came back on a NEW network (DHCP, `192.168.4.128`, dev machine is now the VENTUNO Q at `~/dev/claude/Uno-Q-Eye-Tracking`); **BOTH CSI CAMERAS MEASURED STREAMING AT ONCE** (raw V4L2, not libcamera), budget fits at 30 fps — see RESULTS.md top. The C920 is NOT on the board. Previous (2026-10-07): a SECOND PROJECT (`braille-q`) now shares this board, and the board-level knowledge has moved to a shared skill. Previous session: the RED LAMP WAS BLINDING THE FACE DETECTOR and a grayscale fallback fixes it; the media carrier board and two NoIR cameras are IN HAND. Code public on GitHub. **BOARD IS POWERED ON AND CANNOT BE TURNED OFF IN SOFTWARE — `systemctl poweroff` REBOOTS it. The USB-C cable is the only off switch; see "Board state".**
 
 > **2026-12-12 — HEAD POSE NOW COMES FROM MEDIAPIPE'S OWN 33-POINT RIGID BASIS
